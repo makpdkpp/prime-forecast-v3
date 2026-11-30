@@ -1,4 +1,4 @@
-# Prime Forecast V2
+# Prime Forecast V3
 
 ระบบบริหารจัดการ Sales Forecast สำหรับองค์กร
 
@@ -12,16 +12,19 @@
 
 ## เทคโนโลยี
 
-- Laravel 10 (PHP 8.1+)
+- Laravel 12 (PHP 8.2+ พร้อม extensions ตาม Composer)
 - AdminLTE 3 + Bootstrap
 - MySQL/MariaDB
 
 ## การติดตั้ง
 
+สำหรับอัปเกรดจาก V2 ให้ทำตาม [คู่มือ deploy V3](docs/v3-deployment.md) และเก็บ `.env` / `APP_KEY` เดิม
+
+คำสั่งด้านล่างสำหรับติดตั้งใหม่เท่านั้น โดยสร้าง `.env` ให้ตรงกับ environment ก่อน
+
 ```bash
 composer install
 npm install && npm run build
-cp .env.example .env
 php artisan key:generate
 php artisan migrate
 php artisan serve
