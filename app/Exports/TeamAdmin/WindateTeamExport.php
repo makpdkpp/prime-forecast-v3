@@ -30,7 +30,9 @@ class WindateTeamExport implements FromQuery, WithHeadings, WithTitle, ShouldAut
     {
         $winSub = DB::table('transactional_step as ts')
             ->join('step as s', 's.level_id', '=', 'ts.level_id')
-            ->where('s.level', 5)
+            ->where('s.orderlv', 5)
+            ->where('ts.is_estimated', false)
+            ->whereRaw('YEAR(ts.date) > 0')
             ->select('ts.transac_id', DB::raw('MAX(ts.transacstep_id) as max_step_id'))
             ->groupBy('ts.transac_id');
 

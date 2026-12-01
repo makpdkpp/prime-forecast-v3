@@ -74,7 +74,7 @@
                             <select name="to_user_id" id="to_user_id" class="form-control @error('to_user_id') is-invalid @enderror" required>
                                 <option value="">-- เลือกผู้ใช้งาน --</option>
                                 @foreach($users as $user)
-                                    <option value="{{ $user->user_id }}" data-team="{{ $user->team_id ?? '' }}" {{ old('to_user_id') == $user->user_id ? 'selected' : '' }}>
+                                    <option value="{{ $user->user_id }}" {{ old('to_user_id') == $user->user_id ? 'selected' : '' }}>
                                         {{ $user->nname }} {{ $user->surename }}
                                         @if($user->position)
                                             ({{ $user->position->position }})
@@ -91,11 +91,13 @@
                         </div>
 
                         <div class="form-group">
-                            <label for="new_team_display">ทีมใหม่</label>
-                            <input type="text" id="new_team_display" class="form-control" readonly placeholder="เลือกผู้ใช้งานเพื่อดูทีม">
-                            <small class="form-text text-muted">
-                                <i class="fas fa-info-circle"></i> ทีมจะถูกอัพเดทตามทีมของผู้ใช้งานปลายทาง
-                            </small>
+                            <label for="to_team_id">เลือกทีมปลายทาง <span class="text-danger">*</span></label>
+                            <select name="to_team_id" id="to_team_id" class="form-control @error('to_team_id') is-invalid @enderror" required>
+                                <option value="">-- เลือกทีม --</option>
+                            </select>
+                            @error('to_team_id')
+                                <span class="invalid-feedback">{{ $message }}</span>
+                            @enderror
                         </div>
 
                         <div class="form-group">
@@ -130,18 +132,24 @@
 <script>
 $(function() {
     const teams = @json($teams);
-    
-    $('#to_user_id').on('change', function() {
-        const selectedOption = $(this).find('option:selected');
-        const teamId = selectedOption.data('team');
-        
-        if (teamId) {
-            const team = teams.find(t => t.team_id == teamId);
-            $('#new_team_display').val(team ? team.team : '-');
-        } else {
-            $('#new_team_display').val('ไม่มีทีม');
+    const teamIdsByUser = @json($teamIdsByUser);
+    const receiver = document.getElementById('to_user_id');
+    const destination = document.getElementById('to_team_id');
+
+    function updateTeams(selectedId) {
+        destination.replaceChildren(new Option('-- เลือกทีม --', ''));
+        const allowed = (teamIdsByUser[receiver.value] || []).map(String);
+
+        for (const team of teams) {
+            const teamId = String(team.team_id);
+            if (allowed.includes(teamId)) {
+                destination.add(new Option(team.team, teamId, false, teamId === String(selectedId)));
+            }
         }
-    });
+    }
+
+    receiver.addEventListener('change', () => updateTeams(''));
+    updateTeams(@json(old('to_team_id')));
 });
 </script>
 @stop

@@ -149,6 +149,7 @@ class McpSalesDraftService
             foreach (collect($steps)->sortBy(fn ($step) => $orders[$step['level_id']]) as $step) {
                 TransactionalStep::create(['transac_id' => $project->transac_id] + $step);
             }
+            ProjectStatusService::sync((int) $project->transac_id);
             DB::table('mcp_sales_drafts')->where('id', $id)->update([
                 'project_id' => $project->transac_id, 'confirmed_at' => now(), 'updated_at' => now(),
             ]);

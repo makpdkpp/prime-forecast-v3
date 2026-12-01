@@ -18,6 +18,9 @@ class McpGatewayTest extends TestCase
         config()->set('database.connections.sqlite.database', ':memory:');
         DB::purge('sqlite');
         DB::setDefaultConnection('sqlite');
+        $pdo = DB::connection()->getPdo();
+        $pdo->sqliteCreateFunction('YEAR', static fn ($date) => $date === null ? null : (int) substr($date, 0, 4), 1);
+        $pdo->sqliteCreateFunction('QUARTER', static fn ($date) => $date === null ? null : (int) ceil((int) substr($date, 5, 2) / 3), 1);
         $this->createSchema();
 
         config()->set('services.prime_mcp.enabled', true);

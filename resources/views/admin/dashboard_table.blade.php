@@ -45,7 +45,9 @@
                             @if(request('year') || request('quarter'))
                             <span class="badge badge-info mr-2">
                                 {{ request('year') ? 'ปี ' . (request('year') + 543) : '' }}
-                                {{ request('quarter') ? (request('year') ? ' / ' : '') . 'Q' . request('quarter') : '' }}
+                                @if(request('year') && request('year') !== 'all' && request('quarter'))
+                                    / {{ [5 => 'ก่อนปีงบ', 6 => 'หลังปีงบ / ไม่ระบุ'][request('quarter')] ?? 'Q'.request('quarter') }}
+                                @endif
                             </span>
                             @endif
                             @if(request('bidding_date_from') || request('bidding_date_to') || request('bidding_user_id'))
@@ -75,14 +77,17 @@
                                 </select>
                             </div>
                             <div class="col-md-2">
-                                <label class="mb-1"><small>ไตรมาส:</small></label>
+                                <label class="mb-1"><small>ไตรมาสตามกิจกรรมล่าสุด:</small></label>
                                 <select name="quarter" class="form-control form-control-sm">
                                     <option value="">ทุกไตรมาส</option>
                                     <option value="1" {{ request('quarter') == '1' ? 'selected' : '' }}>Q1</option>
                                     <option value="2" {{ request('quarter') == '2' ? 'selected' : '' }}>Q2</option>
                                     <option value="3" {{ request('quarter') == '3' ? 'selected' : '' }}>Q3</option>
                                     <option value="4" {{ request('quarter') == '4' ? 'selected' : '' }}>Q4</option>
+                                <option value="5" @selected(request('quarter') == 5)>ก่อนปีงบ</option>
+                                    <option value="6" @selected(request('quarter') == 6)>หลังปีงบ / ไม่ระบุ</option>
                                 </select>
+                                @include('partials.status-quarter-filter')
                             </div>
                             <div class="col-md-3">
                                 <label class="mb-1"><small>พนักงาน:</small></label>
@@ -369,13 +374,12 @@ $(function () {
         ],
         "buttons": [
             {
-                extend: 'excelHtml5',
-                text: '<i class="fas fa-file-excel"></i> Export to Excel',
+                text: '<i class="fas fa-file-excel"></i> ส่งออก Excel',
                 className: 'btn btn-success',
-                titleAttr: 'Export to Excel',
-                bom: true,
-                exportOptions: {
-                    columns: ':not(:last-child)'
+                action: function(e, dt) {
+                    const params = { ...dt.ajax.params(), export: 'excel' };
+                    delete params.columns;
+                    window.location.assign(dt.ajax.url() + '?' + $.param(params));
                 }
             },
             {

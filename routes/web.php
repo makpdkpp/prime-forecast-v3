@@ -64,6 +64,8 @@ Route::post('/2fa/resend', [AuthController::class, 'resendTwoFactorCode'])->midd
 
 // Protected routes with auth middleware
 Route::middleware(['auth'])->group(function () {
+    Route::get('/project-review', [\App\Http\Controllers\ProjectReviewController::class, 'index'])->name('project-review.index');
+    Route::post('/project-review/{id}/confirm', [\App\Http\Controllers\ProjectReviewController::class, 'confirm'])->whereNumber('id')->name('project-review.confirm');
     Route::post('/oauth/write-consent', [McpOAuthController::class, 'approveWrite'])->middleware(['auth:web', 'throttle:10,1'])->name('mcp.oauth.write-consent');
     Route::get('/mcp/sales-drafts/{draftId}', [\App\Http\Controllers\McpSalesConfirmationController::class, 'show'])->middleware('auth:web')->name('mcp.sales-drafts.show');
     Route::post('/mcp/sales-drafts/{draftId}', [\App\Http\Controllers\McpSalesConfirmationController::class, 'store'])->middleware(['auth:web', 'throttle:10,1'])->name('mcp.sales-drafts.store');

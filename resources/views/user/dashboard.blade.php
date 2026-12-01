@@ -6,6 +6,7 @@
 @stop
 
 @section('content')
+@if(isset($pendingTimeline))<a class="btn btn-light" href="{{ route('project-review.index', ['timeline'=>1,'year'=>$year ?? $selectedYear ?? null,'quarter'=>$quarter]) }}">รอตรวจสอบวันที่ {{ number_format($pendingTimeline->projects) }} โครงการ / {{ number_format($pendingTimeline->amount,2) }} บาท · เปิดคิวตรวจสอบ</a>@endif
 @php
     $targetValue = (float) ($winForecastData->Target ?? 0);
     $forecastValue = (float) ($winForecastData->Forecast ?? 0);
@@ -47,12 +48,15 @@
                         <option value="{{ $year }}" {{ (string) $activeYear === (string) $year ? 'selected' : '' }}>ปีงบประมาณ {{ $year + 543 }}</option>
                     @endforeach
                 </select>
-                <select name="quarter" aria-label="ไตรมาส" onchange="this.form.submit()">
+                <select name="quarter" aria-label="ไตรมาสตามกิจกรรมล่าสุด" onchange="this.form.submit()">
                     <option value="">ทุกไตรมาส</option>
                     @for($q = 1; $q <= 4; $q++)
                         <option value="{{ $q }}" {{ (string) $quarter === (string) $q ? 'selected' : '' }}>ไตรมาส {{ $q }}</option>
                     @endfor
-                </select>
+                <option value="5" @selected(request('quarter') == 5)>ก่อนปีงบ</option>
+                                    <option value="6" @selected(request('quarter') == 6)>หลังปีงบ / ไม่ระบุ</option>
+                                </select>
+                                @include('partials.status-quarter-filter')
                 @if($activeYear === 'all' || $quarter)
                     <a href="{{ route('user.dashboard') }}" class="pf-btn pf-icon-btn" title="ล้างตัวกรอง"><i class="fas fa-undo"></i></a>
                 @endif
@@ -212,6 +216,7 @@
 
     const labels = pipeline.map(row => row.month);
     const statusSets = [
+          ['ไม่ระบุสถานะ', 'unknown_value', '#667085', 0],
         ['Present', 'present_value', '#8b85ff', 1], ['Budget', 'budgeted_value', '#4aa8ff', 2], ['TOR', 'tor_value', '#f4be4f', 3],
         ['Bidding', 'bidding_value', '#f28c52', 4], ['Win', 'win_value', '#16b88a', 5], ['Lost', 'lost_value', '#e5484d', 6]
     ];

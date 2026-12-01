@@ -16,6 +16,7 @@
 @stop
 
 @section('content')
+@if(isset($pendingTimeline))<a class="btn btn-light" href="{{ route('project-review.index', ['timeline'=>1,'year'=>$year ?? $selectedYear ?? null,'quarter'=>$quarter]) }}">รอตรวจสอบวันที่ {{ number_format($pendingTimeline->projects) }} โครงการ / {{ number_format($pendingTimeline->amount,2) }} บาท · เปิดคิวตรวจสอบ</a>@endif
     @php
         $activeYear = $selectedYear ?? (request('year') ?: 'all');
     @endphp
@@ -27,14 +28,14 @@
                 <div class="card-header py-2">
                     <h3 class="card-title"><i class="fas fa-filter"></i> กรองข้อมูล</h3>
                     <div class="card-tools">
-                        @if($activeYear !== 'all' || request('quarter'))
+                        @if($activeYear !== 'all')
                             <span class="badge badge-info mr-2">
                                 @if($activeYear !== 'all')
                                     ปี {{ (int) $activeYear + 543 }}
                                 @endif
-                                @if(request('quarter'))
+                                @if($quarter)
                                     @if($activeYear !== 'all') / @endif
-                                    Q{{ request('quarter') }}
+                                    {{ [5 => 'ก่อนปีงบ', 6 => 'หลังปีงบ / ไม่ระบุ'][$quarter] ?? 'Q'.$quarter }}
                                 @endif
                             </span>
                         @endif
@@ -56,14 +57,17 @@
                                 </select>
                             </div>
                             <div class="col-md-2">
-                                <label class="mb-1"><small>ไตรมาส:</small></label>
+                                <label class="mb-1"><small>ไตรมาสตามกิจกรรมล่าสุด:</small></label>
                                 <select name="quarter" class="form-control form-control-sm">
                                     <option value="">ทุกไตรมาส</option>
                                     <option value="1" {{ request('quarter') == '1' ? 'selected' : '' }}>Q1</option>
                                     <option value="2" {{ request('quarter') == '2' ? 'selected' : '' }}>Q2</option>
                                     <option value="3" {{ request('quarter') == '3' ? 'selected' : '' }}>Q3</option>
                                     <option value="4" {{ request('quarter') == '4' ? 'selected' : '' }}>Q4</option>
+                                <option value="5" @selected(request('quarter') == 5)>ก่อนปีงบ</option>
+                                    <option value="6" @selected(request('quarter') == 6)>หลังปีงบ / ไม่ระบุ</option>
                                 </select>
+                                @include('partials.status-quarter-filter')
                             </div>
                             <div class="col-md-2">
                                 <button type="submit" class="btn btn-primary btn-sm btn-block">
@@ -518,19 +522,20 @@
         });
     }
 
+    const stepConfig = {
+        0: { label: 'ยังไม่ระบุสถานะ', color: 'rgba(108, 117, 125, 0.75)', border: 'rgba(108, 117, 125, 1)' },
+        1: { label: 'นำเสนอ Solution', color: 'rgba(54, 162, 235, 0.8)', border: 'rgba(54, 162, 235, 1)' },
+        2: { label: 'ตั้งงบประมาณ', color: 'rgba(255, 206, 86, 0.8)', border: 'rgba(255, 206, 86, 1)' },
+        3: { label: 'ร่าง TOR', color: 'rgba(255, 159, 64, 0.8)', border: 'rgba(255, 159, 64, 1)' },
+        4: { label: 'Bidding / เสนอราคา', color: 'rgba(153, 102, 255, 0.8)', border: 'rgba(153, 102, 255, 1)' },
+        5: { label: 'WIN', color: 'rgba(40, 167, 69, 0.8)', border: 'rgba(40, 167, 69, 1)' },
+        6: { label: 'LOST', color: 'rgba(220, 53, 69, 0.8)', border: 'rgba(220, 53, 69, 1)' }
+    };
+
     // Sale Status Chart (Grouped Bar by Month)
     function renderSaleStatusChart(data) {
         const ctx = document.getElementById('salestatusChart');
         if (!ctx) return;
-
-        const stepConfig = {
-            1: { label: 'นำเสนอ Solution', color: 'rgba(54, 162, 235, 0.8)', border: 'rgba(54, 162, 235, 1)' },
-            2: { label: 'ตั้งงบประมาณ', color: 'rgba(255, 206, 86, 0.8)', border: 'rgba(255, 206, 86, 1)' },
-            3: { label: 'ร่าง TOR', color: 'rgba(255, 159, 64, 0.8)', border: 'rgba(255, 159, 64, 1)' },
-            4: { label: 'Bidding / เสนอราคา', color: 'rgba(153, 102, 255, 0.8)', border: 'rgba(153, 102, 255, 1)' },
-            5: { label: 'WIN', color: 'rgba(40, 167, 69, 0.8)', border: 'rgba(40, 167, 69, 1)' },
-            6: { label: 'LOST', color: 'rgba(220, 53, 69, 0.8)', border: 'rgba(220, 53, 69, 1)' }
-        };
 
         const months = [...new Set(data.map(r => r.sale_month))].sort();
         const displayMonths = months.map(formatMonthYearBe);
@@ -597,15 +602,6 @@
     function renderStatusValueChart(data) {
         const ctx = document.getElementById('statusValueChart');
         if (!ctx) return;
-
-        const stepConfig = {
-            1: { label: 'นำเสนอ Solution', color: 'rgba(54, 162, 235, 0.8)', border: 'rgba(54, 162, 235, 1)' },
-            2: { label: 'ตั้งงบประมาณ', color: 'rgba(255, 206, 86, 0.8)', border: 'rgba(255, 206, 86, 1)' },
-            3: { label: 'ร่าง TOR', color: 'rgba(255, 159, 64, 0.8)', border: 'rgba(255, 159, 64, 1)' },
-            4: { label: 'Bidding / เสนอราคา', color: 'rgba(153, 102, 255, 0.8)', border: 'rgba(153, 102, 255, 1)' },
-            5: { label: 'WIN', color: 'rgba(40, 167, 69, 0.8)', border: 'rgba(40, 167, 69, 1)' },
-            6: { label: 'LOST', color: 'rgba(220, 53, 69, 0.8)', border: 'rgba(220, 53, 69, 1)' }
-        };
 
         const months = [...new Set(data.map(r => r.sale_month))].sort();
         const displayMonths = months.map(formatMonthYearBe);

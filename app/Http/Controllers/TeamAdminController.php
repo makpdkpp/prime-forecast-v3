@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use App\Services\ProjectStatusService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -18,7 +19,7 @@ class TeamAdminController extends Controller
         $yearFilter = $this->resolveDashboardYearFilter($request);
         $year = $yearFilter['year'];
         $selectedYear = $yearFilter['selected'];
-        $quarter = in_array((string) $request->query('quarter'), ['1', '2', '3', '4'], true)
+        $quarter = in_array((string) $request->query('quarter'), ['1', '2', '3', '4', '5', '6'], true)
             ? (int) $request->query('quarter')
             : null;
 
@@ -46,7 +47,7 @@ class TeamAdminController extends Controller
 
         $monthlyWins = (clone $base)
             ->where('current_step.orderlv', 5)
-            ->selectRaw("DATE_FORMAT({$effectiveDate}, '%Y-%m') as sale_month, SUM(t.product_value) as monthly_value")
+            ->selectRaw("COALESCE(DATE_FORMAT({$effectiveDate}, '%Y-%m'), 'ไม่ระบุ') as sale_month, SUM(t.product_value) as monthly_value")
             ->groupBy('sale_month')
             ->orderBy('sale_month')
             ->get();
@@ -79,14 +80,14 @@ class TeamAdminController extends Controller
             ->get();
 
         $saleStatus = (clone $base)
-            ->selectRaw("DATE_FORMAT({$effectiveDate}, '%Y-%m') as sale_month, COALESCE(current_step.orderlv, 0) as orderlv, COALESCE(current_step.level, 'ยังไม่ระบุสถานะ') as level, COUNT(*) as count")
+            ->selectRaw("COALESCE(DATE_FORMAT({$effectiveDate}, '%Y-%m'), 'ไม่ระบุ') as sale_month, COALESCE(current_step.orderlv, 0) as orderlv, COALESCE(current_step.level, 'ยังไม่ระบุสถานะ') as level, COUNT(*) as count")
             ->groupBy('sale_month', 'orderlv', 'level')
             ->orderBy('sale_month')
             ->orderBy('orderlv')
             ->get();
 
         $saleStatusValue = (clone $base)
-            ->selectRaw("DATE_FORMAT({$effectiveDate}, '%Y-%m') as sale_month, COALESCE(current_step.orderlv, 0) as orderlv, COALESCE(current_step.level, 'ยังไม่ระบุสถานะ') as level, SUM(t.product_value) as total_value")
+            ->selectRaw("COALESCE(DATE_FORMAT({$effectiveDate}, '%Y-%m'), 'ไม่ระบุ') as sale_month, COALESCE(current_step.orderlv, 0) as orderlv, COALESCE(current_step.level, 'ยังไม่ระบุสถานะ') as level, SUM(t.product_value) as total_value")
             ->groupBy('sale_month', 'orderlv', 'level')
             ->orderBy('sale_month')
             ->orderBy('orderlv')
@@ -143,7 +144,9 @@ class TeamAdminController extends Controller
             ->orderByDesc('forecast_value')
             ->get();
 
-        return view('teamadmin.dashboard', compact(
+        $pendingTimeline = (clone $base)->where('t.needs_review',1)->whereRaw("t.review_reason LIKE '%before_start%'")
+            ->selectRaw('COUNT(*) AS projects, COALESCE(SUM(t.product_value),0) AS amount')->first();
+        return view('teamadmin.dashboard', compact('pendingTimeline',
             'estimateValue', 'winValue', 'winCount', 'lostCount', 'cumulativeWin',
             'sumByTeam', 'sumByPerson', 'saleStatus', 'saleStatusValue', 'topProducts',
             'topCustomers', 'targetForecastWin', 'availableYears', 'year', 'selectedYear', 'quarter'
@@ -557,7 +560,7 @@ class TeamAdminController extends Controller
         $value = $request->query('value');
         $value2 = $request->query('value2');
         $year = $this->resolveDashboardYearFilter($request)['year'];
-        $quarter = in_array((string) $request->query('quarter'), ['1', '2', '3', '4'], true)
+        $quarter = in_array((string) $request->query('quarter'), ['1', '2', '3', '4', '5', '6'], true)
             ? (int) $request->query('quarter')
             : null;
         $userTeams = DB::table('transactional_team')
@@ -584,7 +587,7 @@ class TeamAdminController extends Controller
             case 'step':
                 $query->whereRaw('COALESCE(current_step.orderlv, 0) = ?', [(int) $value]);
                 if ($value2) {
-                    $query->whereRaw("DATE_FORMAT({$effectiveDate}, '%Y-%m') = ?", [$value2]);
+                    $query->whereRaw("COALESCE(DATE_FORMAT({$effectiveDate}, '%Y-%m'), 'ไม่ระบุ') = ?", [$value2]);
                 }
                 break;
             case 'user_forecast':
@@ -835,15 +838,6 @@ class TeamAdminController extends Controller
             ->pluck('team_id')
             ->toArray();
 
-        if (empty($userTeams)) {
-            return response()->json([
-                'draw' => (int) $request->input('draw', 1),
-                'recordsTotal' => 0,
-                'recordsFiltered' => 0,
-                'data' => [],
-            ]);
-        }
-
         $draw = (int) $request->input('draw', 1);
         $start = max((int) $request->input('start', 0), 0);
         $length = (int) $request->input('length', 25);
@@ -851,7 +845,7 @@ class TeamAdminController extends Controller
             $length = 25;
         }
 
-        $base = DB::table('transactional as t')
+        $base = ProjectStatusService::base()
             ->whereNull('t.deleted_at')
             ->leftJoin('company_catalog as c', 't.company_id', '=', 'c.company_id')
             ->leftJoin('product_group as pg', 't.Product_id', '=', 'pg.product_id')
@@ -859,13 +853,11 @@ class TeamAdminController extends Controller
             ->leftJoin('priority_level as pl', 't.priority_id', '=', 'pl.priority_id')
             ->leftJoin('user as u', 't.user_id', '=', 'u.user_id')
             ->leftJoin('source_of_the_budget as sb', 't.Source_budget_id', '=', 'sb.Source_budget_id')
-            ->leftJoin('step as s', 't.Step_id', '=', 's.level_id')
+            ->leftJoin('step as s', 'latest_step.level_id', '=', 's.level_id')
             ->whereIn('t.team_id', $userTeams);
 
-        if ($year) {
-            $base->where('t.fiscalyear', $year);
-        }
-        $this->applyQuarterFilterToQuery($base, $year, $quarter, 't.contact_start_date');
+
+        ProjectStatusService::filterPeriod($base, $year, $quarter);
         if ($userId) {
             $base->where('t.user_id', $userId);
         }
@@ -928,9 +920,10 @@ class TeamAdminController extends Controller
         $orderDir = strtolower((string) data_get($request->input('order'), '0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
         $orderBy = $orderMap[$orderCol] ?? 't.updated_at';
 
-        $rows = $base
+        $rowsQuery = $base
             ->select([
                 't.transac_id',
+                't.needs_review',
                 't.Product_detail',
                 't.product_value',
                 't.fiscalyear',
@@ -948,7 +941,19 @@ class TeamAdminController extends Controller
                 's.level as step_level',
             ])
             ->orderBy($orderBy, $orderDir)
-            ->orderBy('t.transac_id', 'desc')
+            ->orderBy('t.transac_id', 'desc');
+
+        if ($request->query('export') === 'excel') {
+            $draft = (clone $base)->where('t.needs_review', true)->exists();
+            $label = $draft ? 'draft' : 'verified';
+
+            return \Maatwebsite\Excel\Facades\Excel::download(
+                new \App\Exports\ProjectTableExport($rowsQuery),
+                "projects-{$label}.xlsx"
+            );
+        }
+
+        $rows = $rowsQuery
             ->offset($start)
             ->limit($length)
             ->get();
@@ -989,37 +994,12 @@ class TeamAdminController extends Controller
 
     private function accurateTeamDashboardBaseQuery(array $teamIds, ?int $year, ?int $quarter)
     {
-        $latestIds = DB::table('transactional_step')
-            ->selectRaw('transac_id, MAX(transacstep_id) as max_step_id')
-            ->groupBy('transac_id');
-
-        $latestSteps = DB::table('transactional_step as latest_history')
-            ->joinSub($latestIds, 'latest_ids', function ($join) {
-                $join->on('latest_ids.transac_id', '=', 'latest_history.transac_id')
-                    ->on('latest_ids.max_step_id', '=', 'latest_history.transacstep_id');
-            })
-            ->select('latest_history.transac_id', 'latest_history.level_id', 'latest_history.date');
-
-        $query = DB::table('transactional as t')
-            ->leftJoinSub($latestSteps, 'latest_step', 'latest_step.transac_id', '=', 't.transac_id')
-            ->leftJoin('step as current_step', 'current_step.level_id', '=', 'latest_step.level_id')
-            ->whereNull('t.deleted_at')
-            ->whereIn('t.team_id', $teamIds ?: [-1]);
-
-        if ($year !== null) {
-            $query->where('t.fiscalyear', $year);
-        }
-
-        if ($quarter !== null) {
-            $query->whereRaw('QUARTER(' . $this->dashboardEffectiveDateSql() . ') = ?', [$quarter]);
-        }
-
-        return $query;
+        return ProjectStatusService::filterPeriod(ProjectStatusService::base()->whereIn('t.team_id', $teamIds), $year, $quarter);
     }
 
     private function dashboardEffectiveDateSql(): string
     {
-        return 'COALESCE(latest_step.date, t.contact_start_date)';
+        return ProjectStatusService::dateSql();
     }
 
     private function resolveDashboardYearFilter(Request $request): array
@@ -1129,8 +1109,8 @@ class TeamAdminController extends Controller
         $positions = \App\Models\Position::orderBy('position')->get();
         $twoFactorEnabled = $user->two_factor_enabled;
         $teamIds = DB::table('transactional_team')->where('user_id', $user->user_id)->pluck('team_id');
-        $profileStats = DB::table('transactional as t')
-            ->leftJoin('step as s', 't.Step_id', '=', 's.level_id')
+        $profileStats = ProjectStatusService::base()
+            ->leftJoin('step as s', 'latest_step.level_id', '=', 's.level_id')
             ->whereNull('t.deleted_at')
             ->whereIn('t.team_id', $teamIds)
             ->selectRaw('COUNT(t.transac_id) as project_count, SUM(CASE WHEN s.orderlv = 5 THEN 1 ELSE 0 END) as win_count')
@@ -1338,40 +1318,48 @@ class TeamAdminController extends Controller
 
             $stepId = ProjectTimelineValidator::latestSelectedStepId($request->all());
 
-            $transaction->update([
-                'user_id' => $request->user_id,
-                'company_id' => $request->company_id,
-                'Product_id' => $request->Product_id,
-                'team_id' => $request->team_id,
-                'priority_id' => $request->priority_id,
-                'Source_budget_id' => $request->Source_budget_id,
-                'Product_detail' => $request->Product_detail,
-                'product_value' => $productValue,
-                'fiscalyear' => $request->fiscalyear,
-                'contact_start_date' => $request->contact_start_date,
-                'date_of_closing_of_sale' => $request->date_of_closing_of_sale,
-                'sales_can_be_close' => $request->sales_can_be_close,
-                'remark' => $request->remark ?? '',
-                'contact_person' => $request->contact_person,
-                'contact_phone' => $request->contact_phone,
-                'contact_email' => $request->contact_email,
-                'contact_note' => $request->contact_note,
-                'Step_id' => $stepId ?? $transaction->Step_id,
-            ]);
+            DB::transaction(function () use ($request, $id, $stepId, $productValue, $userTeams) {
+                $transaction = \App\Models\Transactional::whereKey($id)
+                    ->whereIn('team_id', $userTeams)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            DB::table('transactional_step')->where('transac_id', $id)->delete();
+                $transaction->update([
+                    'user_id' => $request->user_id,
+                    'company_id' => $request->company_id,
+                    'Product_id' => $request->Product_id,
+                    'team_id' => $request->team_id,
+                    'priority_id' => $request->priority_id,
+                    'Source_budget_id' => $request->Source_budget_id,
+                    'Product_detail' => $request->Product_detail,
+                    'product_value' => $productValue,
+                    'fiscalyear' => $request->fiscalyear,
+                    'contact_start_date' => $request->contact_start_date,
+                    'date_of_closing_of_sale' => $request->date_of_closing_of_sale,
+                    'sales_can_be_close' => $request->sales_can_be_close,
+                    'remark' => $request->remark ?? '',
+                    'contact_person' => $request->contact_person,
+                    'contact_phone' => $request->contact_phone,
+                    'contact_email' => $request->contact_email,
+                    'contact_note' => $request->contact_note,
+                    'Step_id' => $stepId ?? $transaction->Step_id,
+                ]);
 
-            if ($request->has('step') && is_array($request->step)) {
-                foreach ($request->step as $levelId => $value) {
-                    if ($value && isset($request->step_date[$levelId]) && $request->step_date[$levelId]) {
-                        DB::table('transactional_step')->insert([
-                            'transac_id' => $id,
-                            'level_id' => $levelId,
-                            'date' => $request->step_date[$levelId],
-                        ]);
+                DB::table('transactional_step')->where('transac_id', $id)->delete();
+
+                if ($request->has('step') && is_array($request->step)) {
+                    foreach ($request->step as $levelId => $value) {
+                        if ($value && isset($request->step_date[$levelId]) && $request->step_date[$levelId]) {
+                            DB::table('transactional_step')->insert([
+                                'transac_id' => $id,
+                                'level_id' => $levelId,
+                                'date' => $request->step_date[$levelId],
+                            ]);
+                        }
                     }
                 }
-            }
+                ProjectStatusService::sync((int) $id);
+            }, 3);
 
             return redirect()->route('teamadmin.dashboard.table')->with('success', 'อัพเดทข้อมูลเรียบร้อยแล้ว');
         } catch (\Exception $e) {
@@ -1422,41 +1410,26 @@ class TeamAdminController extends Controller
 
         $teamIds    = $this->getMyTeamIds();
         $userId     = $request->integer('user_id') ?: null;
+        if ($userId) {
+            abort_unless(DB::table('transactional_team')
+                ->where('user_id', $userId)
+                ->whereIn('team_id', $teamIds)
+                ->exists(), 403);
+        }
         $dateFrom   = $request->get('date_from');
         $dateTo     = $request->get('date_to');
         $exportType = $request->get('export_type');
 
+        $report = new \App\Exports\TeamAdmin\BiddingTeamExport($teamIds, $userId, $dateFrom, $dateTo);
+
         if ($exportType === 'excel') {
             return Excel::download(
-                new \App\Exports\TeamAdmin\BiddingTeamExport($teamIds, $userId, $dateFrom, $dateTo),
+                $report,
                 'รายงานวันยื่น_Bidding_' . date('Y-m-d') . '.xlsx'
             );
         }
 
-        $query = DB::table('transactional as t')
-            ->leftJoin('company_catalog as c', 't.company_id', '=', 'c.company_id')
-            ->leftJoin('user as u', 't.user_id', '=', 'u.user_id')
-            ->select([
-                't.Product_detail as project_name',
-                'c.company as company_name',
-                't.product_value as value',
-                't.date_of_closing_of_sale as bidding_date',
-                DB::raw("CONCAT(u.nname, ' ', u.surename) as user_name"),
-            ])
-            ->whereNotNull('t.date_of_closing_of_sale')
-            ->whereIn('t.team_id', $teamIds);
-
-        if ($userId) {
-            $query->where('t.user_id', $userId);
-        }
-        if ($dateFrom) {
-            $query->where('t.date_of_closing_of_sale', '>=', $dateFrom);
-        }
-        if ($dateTo) {
-            $query->where('t.date_of_closing_of_sale', '<=', $dateTo);
-        }
-
-        $data = $query->orderBy('t.date_of_closing_of_sale', 'desc')->get();
+        $data = $report->query()->get();
 
         return response()->json([
             'data' => $data->map(function ($item) {
@@ -1489,41 +1462,26 @@ class TeamAdminController extends Controller
 
         $teamIds    = $this->getMyTeamIds();
         $userId     = $request->integer('user_id') ?: null;
+        if ($userId) {
+            abort_unless(DB::table('transactional_team')
+                ->where('user_id', $userId)
+                ->whereIn('team_id', $teamIds)
+                ->exists(), 403);
+        }
         $dateFrom   = $request->get('date_from');
         $dateTo     = $request->get('date_to');
         $exportType = $request->get('export_type');
 
+        $report = new \App\Exports\TeamAdmin\ContractTeamExport($teamIds, $userId, $dateFrom, $dateTo);
+
         if ($exportType === 'excel') {
             return Excel::download(
-                new \App\Exports\TeamAdmin\ContractTeamExport($teamIds, $userId, $dateFrom, $dateTo),
+                $report,
                 'รายงานวันเซ็นสัญญา_' . date('Y-m-d') . '.xlsx'
             );
         }
 
-        $query = DB::table('transactional as t')
-            ->leftJoin('company_catalog as c', 't.company_id', '=', 'c.company_id')
-            ->leftJoin('user as u', 't.user_id', '=', 'u.user_id')
-            ->select([
-                't.Product_detail as project_name',
-                'c.company as company_name',
-                't.product_value as value',
-                't.sales_can_be_close as contract_date',
-                DB::raw("CONCAT(u.nname, ' ', u.surename) as user_name"),
-            ])
-            ->whereNotNull('t.sales_can_be_close')
-            ->whereIn('t.team_id', $teamIds);
-
-        if ($userId) {
-            $query->where('t.user_id', $userId);
-        }
-        if ($dateFrom) {
-            $query->where('t.sales_can_be_close', '>=', $dateFrom);
-        }
-        if ($dateTo) {
-            $query->where('t.sales_can_be_close', '<=', $dateTo);
-        }
-
-        $data = $query->orderBy('t.sales_can_be_close', 'desc')->get();
+        $data = $report->query()->get();
 
         return response()->json([
             'data' => $data->map(function ($item) {
@@ -1556,49 +1514,26 @@ class TeamAdminController extends Controller
 
         $teamIds    = $this->getMyTeamIds();
         $userId     = $request->integer('user_id') ?: null;
+        if ($userId) {
+            abort_unless(DB::table('transactional_team')
+                ->where('user_id', $userId)
+                ->whereIn('team_id', $teamIds)
+                ->exists(), 403);
+        }
         $dateFrom   = $request->get('date_from');
         $dateTo     = $request->get('date_to');
         $exportType = $request->get('export_type');
 
+        $report = new \App\Exports\TeamAdmin\WindateTeamExport($teamIds, $userId, $dateFrom, $dateTo);
+
         if ($exportType === 'excel') {
             return Excel::download(
-                new \App\Exports\TeamAdmin\WindateTeamExport($teamIds, $userId, $dateFrom, $dateTo),
+                $report,
                 'รายงาน_Windate_' . date('Y-m-d') . '.xlsx'
             );
         }
 
-        $winSub = DB::table('transactional_step as ts')
-            ->join('step as s', 's.level_id', '=', 'ts.level_id')
-            ->where('s.level', 5)
-            ->select('ts.transac_id', DB::raw('MAX(ts.transacstep_id) as max_step_id'))
-            ->groupBy('ts.transac_id');
-
-        $query = DB::table('transactional as t')
-            ->joinSub($winSub, 'win_latest', 'win_latest.transac_id', '=', 't.transac_id')
-            ->join('transactional_step as ts_win', 'ts_win.transacstep_id', '=', 'win_latest.max_step_id')
-            ->leftJoin('company_catalog as c', 't.company_id', '=', 'c.company_id')
-            ->leftJoin('user as u', 't.user_id', '=', 'u.user_id')
-            ->select([
-                't.Product_detail as project_name',
-                'c.company as company_name',
-                't.product_value as value',
-                'ts_win.date as win_date',
-                DB::raw("CONCAT(u.nname, ' ', u.surename) as user_name"),
-            ])
-            ->whereNull('t.deleted_at')
-            ->whereIn('t.team_id', $teamIds);
-
-        if ($userId) {
-            $query->where('t.user_id', $userId);
-        }
-        if ($dateFrom) {
-            $query->where('ts_win.date', '>=', $dateFrom);
-        }
-        if ($dateTo) {
-            $query->where('ts_win.date', '<=', $dateTo);
-        }
-
-        $data = $query->orderBy('ts_win.date', 'desc')->get();
+        $data = $report->query()->get();
 
         return response()->json([
             'data' => $data->map(function ($item) {
