@@ -38,6 +38,7 @@ class ContractTeamExport implements FromQuery, WithHeadings, WithTitle, ShouldAu
                 't.sales_can_be_close as contract_date',
                 DB::raw("CONCAT(u.nname, ' ', u.surename) as user_name"),
             ])
+            ->whereNull('t.deleted_at')
             ->whereNotNull('t.sales_can_be_close')
             ->whereIn('t.team_id', $this->teamIds);
 

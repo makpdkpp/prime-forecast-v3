@@ -103,10 +103,12 @@ class AdminDashboardAccuracyTest extends TestCase
     public function test_fiscal_year_2025_quarters_reconcile(): void
     {
         $expected = [
-            1 => [1_358_000, 220_000, 1, 1],
+            1 => [470_000, 220_000, 1, 1],
             2 => [620_000, 160_000, 1, 0],
             3 => [660_000, 310_000, 1, 1],
             4 => [690_000, 500_000, 2, 0],
+            5 => [0, 0, 0, 0], // Before FY2025
+            6 => [888_000, 0, 0, 0], // FY2025 project with its activity in January 2026
         ];
 
         foreach ($expected as $quarter => [$forecast, $win, $winCount, $lostCount]) {

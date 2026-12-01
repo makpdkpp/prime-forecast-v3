@@ -30,6 +30,7 @@ class McpSalesDraftTest extends McpGatewayTest
             foreach (['remark', 'contact_person', 'contact_phone', 'contact_email', 'contact_note', 'date_of_closing_of_sale', 'sales_can_be_close'] as $column) {
                 $table->string($column)->nullable();
             }
+            $table->timestamp('timestamp')->nullable();
             $table->timestamps();
         });
         DB::table('step')->insert([
@@ -38,6 +39,7 @@ class McpSalesDraftTest extends McpGatewayTest
             ['level_id' => 3, 'level' => 'Bidding', 'orderlv' => 4],
         ]);
         (require database_path('migrations/2026_10_02_000001_create_mcp_sales_drafts_table.php'))->up();
+        (require database_path('migrations/2026_12_01_000001_add_project_status_review.php'))->up();
     }
 
     private function actor(array $abilities = ['mcp:read', 'mcp:sales:create'], int $role = 3): array
@@ -86,6 +88,14 @@ class McpSalesDraftTest extends McpGatewayTest
         $this->assertDatabaseCount('transactional', 1);
         $this->assertDatabaseHas('transactional', ['user_id' => $user->user_id, 'team_id' => 10, 'Step_id' => 3, 'product_value' => 1200.50]);
         $this->assertDatabaseCount('transactional_step', 2);
+        $this->assertDatabaseHas('transactional', [
+            'Step_id' => 3,
+            'current_step_id' => 3,
+            'current_step_order' => 4,
+            'status_source' => 'history',
+        ]);
+        $this->assertDatabaseCount('project_status_audits', 1);
+        $this->assertSame('2026-10-03', \Illuminate\Support\Carbon::parse(DB::table('transactional')->value('current_step_date'))->toDateString());
         $this->assertSame(3, DB::table('transactional_step')->orderByDesc('transacstep_id')->value('level_id'));
         $this->assertDatabaseHas('mcp_audit_logs', ['endpoint' => '/mcp/sales-drafts/project_created']);
     }

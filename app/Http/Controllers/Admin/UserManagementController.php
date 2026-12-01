@@ -37,6 +37,8 @@ class UserManagementController extends Controller
             'role_id' => 'required|integer',
             'position_id' => 'required|integer',
             'mcp_sales_create_enabled' => 'required|boolean',
+            'teams' => 'nullable|array',
+            'teams.*' => 'integer|distinct|exists:team_catalog,team_id',
             'targets' => 'nullable|array',
             'targets.*.year' => 'required_with:targets|string|max:10',
             'targets.*.value' => 'required_with:targets|numeric|min:0',
@@ -46,46 +48,50 @@ class UserManagementController extends Controller
         $token = bin2hex(random_bytes(32));
         $tokenExpiry = now()->addDays(7);
 
-        $user = User::create([
-            'email' => $request->email,
-            'password' => Hash::make(bin2hex(random_bytes(16))), // Temporary random password
-            'nname' => $request->nname,
-            'surename' => $request->surename,
-            'role_id' => $request->role_id,
-            'position_id' => $request->position_id,
-            'is_active' => 0, // Inactive until user sets password
-            'mcp_sales_create_enabled' => $request->boolean('mcp_sales_create_enabled')
-                && in_array((int) $request->role_id, [2, 3], true),
-            'reset_token' => hash('sha256', $token),
-            'token_expiry' => $tokenExpiry,
-            'avatar_path' => null,
-            'two_factor_enabled' => 0,
-            'two_factor_code' => null,
-            'two_factor_expires_at' => null,
-        ]);
+        $user = DB::transaction(function () use ($request, $token, $tokenExpiry) {
+            $user = User::create([
+                'email' => $request->email,
+                'password' => Hash::make(bin2hex(random_bytes(16))), // Temporary random password
+                'nname' => $request->nname,
+                'surename' => $request->surename,
+                'role_id' => $request->role_id,
+                'position_id' => $request->position_id,
+                'is_active' => 0, // Inactive until user sets password
+                'mcp_sales_create_enabled' => $request->boolean('mcp_sales_create_enabled')
+                    && in_array((int) $request->role_id, [2, 3], true),
+                'reset_token' => hash('sha256', $token),
+                'token_expiry' => $tokenExpiry,
+                'avatar_path' => null,
+                'two_factor_enabled' => 0,
+                'two_factor_code' => null,
+                'two_factor_expires_at' => null,
+            ]);
 
-        // Assign teams if provided
-        if ($request->has('teams') && is_array($request->teams)) {
-            foreach ($request->teams as $teamId) {
-                DB::table('transactional_team')->insert([
-                    'team_id' => $teamId,
-                    'user_id' => $user->user_id,
-                ]);
-            }
-        }
-        
-        // Save forecast targets for multiple years
-        if ($request->has('targets') && is_array($request->targets)) {
-            foreach ($request->targets as $target) {
-                if (!empty($target['year']) && isset($target['value'])) {
-                    \App\Models\UserForecastTarget::create([
+            // Assign teams if provided
+            if ($request->has('teams') && is_array($request->teams)) {
+                foreach ($request->teams as $teamId) {
+                    DB::table('transactional_team')->insert([
+                        'team_id' => $teamId,
                         'user_id' => $user->user_id,
-                        'fiscal_year' => $target['year'],
-                        'target_value' => $target['value'],
                     ]);
                 }
             }
-        }
+
+            // Save forecast targets for multiple years
+            if ($request->has('targets') && is_array($request->targets)) {
+                foreach ($request->targets as $target) {
+                    if (!empty($target['year']) && isset($target['value'])) {
+                        \App\Models\UserForecastTarget::create([
+                            'user_id' => $user->user_id,
+                            'fiscal_year' => $target['year'],
+                            'target_value' => $target['value'],
+                        ]);
+                    }
+                }
+            }
+
+            return $user;
+        }, 3);
 
         // Send invitation email
         $invitationUrl = url('/register/' . $token);
@@ -125,6 +131,8 @@ class UserManagementController extends Controller
             'role_id' => 'required|integer',
             'position_id' => 'required|integer',
             'mcp_sales_create_enabled' => 'required|boolean',
+            'teams' => 'nullable|array',
+            'teams.*' => 'integer|distinct|exists:team_catalog,team_id',
             'targets' => 'nullable|array',
             'targets.*.year' => 'required_with:targets|string|max:10',
             'targets.*.value' => 'required_with:targets|numeric|min:0',

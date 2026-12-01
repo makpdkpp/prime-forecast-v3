@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Services\ProjectStatusService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
@@ -44,23 +45,9 @@ class McpForecastReadRepository
 
     private function baseQuery(array $scope, ?int $year, ?int $quarter, ?string $dateFrom, ?string $dateTo)
     {
-        $latestIds = DB::table('transactional_step')
-            ->select('transac_id', DB::raw('MAX(transacstep_id) as max_step_id'))
-            ->groupBy('transac_id');
-
-        $latestSteps = DB::table('transactional_step as latest_history')
-            ->joinSub($latestIds, 'latest_ids', function ($join) {
-                $join->on('latest_ids.transac_id', '=', 'latest_history.transac_id')
-                    ->on('latest_ids.max_step_id', '=', 'latest_history.transacstep_id');
-            })
-            ->select('latest_history.transac_id', 'latest_history.level_id', 'latest_history.date');
-
-        $query = DB::table('transactional as t')
-            ->leftJoinSub($latestSteps, 'latest_step', 'latest_step.transac_id', '=', 't.transac_id')
-            ->leftJoin('step as current_step', 'current_step.level_id', '=', 'latest_step.level_id')
+        $query = ProjectStatusService::base()
             ->leftJoin('company_catalog as company', 'company.company_id', '=', 't.company_id')
-            ->leftJoin('user as sales', 'sales.user_id', '=', 't.user_id')
-            ->whereNull('t.deleted_at');
+            ->leftJoin('user as sales', 'sales.user_id', '=', 't.user_id');
 
         if (($scope['type'] ?? null) === 'user') {
             $query->where('t.user_id', (int) $scope['id']);
@@ -68,20 +55,18 @@ class McpForecastReadRepository
             $query->whereIn('t.team_id', array_map('intval', $scope['ids'] ?? []));
         }
 
-        if ($year !== null) {
-            $query->where('t.fiscalyear', $year);
-        }
-
-        if ($quarter !== null) {
-            $query->whereRaw('QUARTER(COALESCE(latest_step.date, t.contact_start_date)) = ?', [$quarter]);
+        $date = ProjectStatusService::dateSql();
+        ProjectStatusService::filterPeriod($query, $year, $quarter);
+        if ($year === null && $quarter !== null) {
+            $query->whereRaw("QUARTER($date) = ?", [$quarter]);
         }
 
         if ($dateFrom !== null) {
-            $query->whereDate(DB::raw('COALESCE(latest_step.date, t.contact_start_date)'), '>=', $dateFrom);
+            $query->whereDate(DB::raw($date), '>=', $dateFrom);
         }
 
         if ($dateTo !== null) {
-            $query->whereDate(DB::raw('COALESCE(latest_step.date, t.contact_start_date)'), '<=', $dateTo);
+            $query->whereDate(DB::raw($date), '<=', $dateTo);
         }
 
         return $query;

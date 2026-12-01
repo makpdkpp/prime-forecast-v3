@@ -36,6 +36,7 @@ class BiddingReportExport implements FromQuery, WithHeadings, WithTitle, ShouldA
                 't.date_of_closing_of_sale as bidding_date',
                 DB::raw("CONCAT(u.nname, ' ', u.surename) as user_name")
             ])
+            ->whereNull('t.deleted_at')
             ->whereNotNull('t.date_of_closing_of_sale');
 
         if ($this->userId) {

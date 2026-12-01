@@ -17,6 +17,7 @@
 @stop
 
 @section('content')
+@if(isset($pendingTimeline))<a class="btn btn-light" href="{{ route('project-review.index', ['timeline'=>1,'year'=>$year ?? $selectedYear ?? null,'quarter'=>$quarter]) }}">รอตรวจสอบวันที่ {{ number_format($pendingTimeline->projects) }} โครงการ / {{ number_format($pendingTimeline->amount,2) }} บาท · เปิดคิวตรวจสอบ</a>@endif
     @php
         $activeYear = $selectedYear ?? (request('year') ?: 'all');
     @endphp
@@ -28,14 +29,14 @@
                 <div class="card-header py-2">
                     <h3 class="card-title"><i class="fas fa-filter"></i> กรองข้อมูล</h3>
                     <div class="card-tools">
-                        @if($activeYear !== 'all' || request('quarter'))
+                        @if($activeYear !== 'all')
                             <span class="badge badge-info mr-2">
                                 @if($activeYear !== 'all')
                                     ปี {{ (int) $activeYear + 543 }}
                                 @endif
-                                @if(request('quarter'))
+                                @if($quarter)
                                     @if($activeYear !== 'all') / @endif
-                                    Q{{ request('quarter') }}
+                                    {{ [5 => 'ก่อนปีงบ', 6 => 'หลังปีงบ / ไม่ระบุ'][$quarter] ?? 'Q'.$quarter }}
                                 @endif
                             </span>
                         @endif
@@ -57,14 +58,17 @@
                                 </select>
                             </div>
                             <div class="col-md-2">
-                                <label class="mb-1"><small>ไตรมาส:</small></label>
+                                <label class="mb-1"><small>ไตรมาสตามกิจกรรมล่าสุด:</small></label>
                                 <select name="quarter" class="form-control form-control-sm">
                                     <option value="">ทุกไตรมาส</option>
                                     <option value="1" {{ request('quarter') == '1' ? 'selected' : '' }}>Q1</option>
                                     <option value="2" {{ request('quarter') == '2' ? 'selected' : '' }}>Q2</option>
                                     <option value="3" {{ request('quarter') == '3' ? 'selected' : '' }}>Q3</option>
                                     <option value="4" {{ request('quarter') == '4' ? 'selected' : '' }}>Q4</option>
+                                <option value="5" @selected(request('quarter') == 5)>ก่อนปีงบ</option>
+                                    <option value="6" @selected(request('quarter') == 6)>หลังปีงบ / ไม่ระบุ</option>
                                 </select>
+                                @include('partials.status-quarter-filter')
                             </div>
                             <div class="col-md-2">
                                 <button type="submit" class="btn btn-primary btn-sm btn-block">

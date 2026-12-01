@@ -28,6 +28,7 @@
                 <p>ค้นหา ติดตาม และแก้ไขข้อมูลโครงการทั้งหมดของคุณ</p>
             </div>
             <div class="pf-head-actions">
+                <button type="button" id="exportProjects" class="pf-btn"><i class="fas fa-file-excel"></i> ส่งออก Excel</button>
                 <a href="{{ route('user.dashboard') }}" class="pf-btn"><i class="fas fa-chart-line"></i> ดูภาพรวม</a>
                 <a href="{{ route('user.sales.create') }}" class="pf-btn pf-btn-primary"><i class="fas fa-plus"></i> เพิ่มโครงการ</a>
             </div>
@@ -42,12 +43,15 @@
                         <option value="{{ $year }}" {{ (string) $activeYear === (string) $year ? 'selected' : '' }}>{{ $year + 543 }}</option>
                     @endforeach
                 </select>
-                <select name="quarter" class="pf-search" aria-label="ไตรมาส" onchange="this.form.submit()">
+                <select name="quarter" class="pf-search" aria-label="ไตรมาสตามกิจกรรมล่าสุด" onchange="this.form.submit()">
                     <option value="">ทุกไตรมาส</option>
                     @for($q = 1; $q <= 4; $q++)
                         <option value="{{ $q }}" {{ (string) $quarter === (string) $q ? 'selected' : '' }}>Q{{ $q }}</option>
                     @endfor
-                </select>
+                <option value="5" @selected(request('quarter') == 5)>ก่อนปีงบ</option>
+                                    <option value="6" @selected(request('quarter') == 6)>หลังปีงบ / ไม่ระบุ</option>
+                                </select>
+                                @include('partials.status-quarter-filter')
                 <select name="status" class="pf-search" aria-label="สถานะ" onchange="this.form.submit()">
                     <option value="">ทุกสถานะ</option>
                     @foreach($availableSteps as $step)
@@ -147,6 +151,13 @@
                 mobile.appendChild(card);
             });
         }
+    });
+
+    document.getElementById('exportProjects').addEventListener('click', function () {
+        const params = { ...table.ajax.params(), export: 'excel' };
+        delete params.columns;
+        params.search = { value: document.getElementById('projectSearch').value };
+        window.location.assign(table.ajax.url() + '?' + $.param(params));
     });
 
     let searchTimer;

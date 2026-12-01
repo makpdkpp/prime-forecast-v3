@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use App\Services\ProjectStatusService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use App\Models\Transactional;
@@ -29,7 +30,7 @@ class UserController extends Controller
         $resolvedYear = $this->resolveDashboardYearFilter($request);
         $year = $resolvedYear['year'];
         $selectedYear = $resolvedYear['selected'];
-        $quarter = in_array((string) $request->query('quarter'), ['1', '2', '3', '4'], true)
+        $quarter = in_array((string) $request->query('quarter'), ['1', '2', '3', '4', '5', '6'], true)
             ? (int) $request->query('quarter')
             : null;
         
@@ -95,7 +96,9 @@ class UserController extends Controller
             ->limit(4)
             ->get();
         
-        return view('user.dashboard', compact(
+        $pendingTimeline = (clone $projectQuery)->where('t.needs_review',1)->whereRaw("t.review_reason LIKE '%before_start%'")
+            ->selectRaw('COUNT(*) AS projects, COALESCE(SUM(t.product_value),0) AS amount')->first();
+        return view('user.dashboard', compact('pendingTimeline',
             'saleStepData',
             'winForecastData',
             'sumValuePercentData',
@@ -137,19 +140,17 @@ class UserController extends Controller
             rsort($availableYears);
         }
 
-        $summaryQuery = DB::table('transactional as t')
+        $summaryQuery = ProjectStatusService::base()
             ->whereNull('t.deleted_at')
             ->where('t.user_id', $userId)
-            ->leftJoin('step as s', 't.Step_id', '=', 's.level_id');
+            ->leftJoin('step as s', 'latest_step.level_id', '=', 's.level_id');
 
         if ($selectedYear !== 'all') {
             $summaryQuery->where('t.fiscalyear', (int) $selectedYear);
         }
-        if ($quarter) {
-            $summaryQuery->whereRaw('QUARTER(t.contact_start_date) = ?', [$quarter]);
-        }
+        ProjectStatusService::filterPeriod($summaryQuery, $selectedYear, $quarter);
         if ($status) {
-            $summaryQuery->where('t.Step_id', (int) $status);
+            $summaryQuery->where('latest_step.level_id', (int) $status);
         }
 
         $projectSummary = $summaryQuery->selectRaw('
@@ -183,7 +184,7 @@ class UserController extends Controller
             $length = 25;
         }
 
-        $base = DB::table('transactional as t')
+        $base = ProjectStatusService::base()
             ->whereNull('t.deleted_at')
             ->where('t.user_id', $userId)
             ->leftJoin('company_catalog as c',        't.company_id',        '=', 'c.company_id')
@@ -191,16 +192,12 @@ class UserController extends Controller
             ->leftJoin('team_catalog as tc',          't.team_id',           '=', 'tc.team_id')
             ->leftJoin('priority_level as pl',        't.priority_id',       '=', 'pl.priority_id')
             ->leftJoin('source_of_the_budget as sb',  't.Source_budget_id',  '=', 'sb.Source_budget_id')
-            ->leftJoin('step as s',                   't.Step_id',           '=', 's.level_id');
+            ->leftJoin('step as s',                   'latest_step.level_id',           '=', 's.level_id');
 
-        if ($year) {
-            $base->where('t.fiscalyear', $year);
-        }
-        if ($quarter) {
-            $base->whereRaw('QUARTER(t.contact_start_date) = ?', [$quarter]);
-        }
+
+        ProjectStatusService::filterPeriod($base, $year, $quarter);
         if ($status) {
-            $base->where('t.Step_id', (int) $status);
+            $base->where('latest_step.level_id', (int) $status);
         }
 
         $total = (clone $base)->count('t.transac_id');
@@ -240,9 +237,10 @@ class UserController extends Controller
         $orderDir = strtolower((string) data_get($request->input('order'), '0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
         $orderBy  = $orderMap[$orderCol] ?? 't.updated_at';
 
-        $rows = $base
+        $rowsQuery = $base
             ->select([
                 't.transac_id',
+                't.needs_review',
                 't.Product_detail',
                 't.product_value',
                 't.fiscalyear',
@@ -261,7 +259,19 @@ class UserController extends Controller
                 's.level as step_level',
             ])
             ->orderBy($orderBy, $orderDir)
-            ->orderBy('t.transac_id', 'desc')
+            ->orderBy('t.transac_id', 'desc');
+
+        if ($request->query('export') === 'excel') {
+            $draft = (clone $base)->where('t.needs_review', true)->exists();
+            $label = $draft ? 'draft' : 'verified';
+
+            return \Maatwebsite\Excel\Facades\Excel::download(
+                new \App\Exports\ProjectTableExport($rowsQuery),
+                "projects-{$label}.xlsx"
+            );
+        }
+
+        $rows = $rowsQuery
             ->offset($start)
             ->limit($length)
             ->get();
@@ -305,7 +315,7 @@ class UserController extends Controller
         $value = $request->query('value');
         $value2 = $request->query('value2');
         $year = $this->resolveDashboardYearFilter($request)['year'];
-        $quarter = in_array((string) $request->query('quarter'), ['1', '2', '3', '4'], true)
+        $quarter = in_array((string) $request->query('quarter'), ['1', '2', '3', '4', '5', '6'], true)
             ? (int) $request->query('quarter')
             : null;
         $effectiveDate = $this->dashboardEffectiveDateSql();
@@ -318,12 +328,12 @@ class UserController extends Controller
         switch ($type) {
             case 'month':
                 $query->where('current_step.orderlv', 5)
-                    ->whereRaw("DATE_FORMAT({$effectiveDate}, '%Y-%m') = ?", [$value]);
+                    ->whereRaw("COALESCE(DATE_FORMAT({$effectiveDate}, '%Y-%m'), 'ไม่ระบุ') = ?", [$value]);
                 break;
             case 'step':
                 $query->whereRaw('COALESCE(current_step.orderlv, 0) = ?', [(int) $value]);
                 if ($value2) {
-                    $query->whereRaw("DATE_FORMAT({$effectiveDate}, '%Y-%m') = ?", [$value2]);
+                    $query->whereRaw("COALESCE(DATE_FORMAT({$effectiveDate}, '%Y-%m'), 'ไม่ระบุ') = ?", [$value2]);
                 }
                 break;
             case 'product':
@@ -493,7 +503,7 @@ class UserController extends Controller
     {
         $userId = (int) auth()->id();
         $year = $this->resolveDashboardYearFilter($request)['year'];
-        $quarter = in_array((string) $request->query('quarter'), ['1', '2', '3', '4'], true)
+        $quarter = in_array((string) $request->query('quarter'), ['1', '2', '3', '4', '5', '6'], true)
             ? (int) $request->query('quarter')
             : null;
 
@@ -608,52 +618,56 @@ class UserController extends Controller
         // Get the highest step level selected
         $stepId = ProjectTimelineValidator::latestSelectedStepId($request->all());
 
-        // Create transactional record
-        $transactional = Transactional::create([
-            'user_id' => auth()->id(),
-            'company_id' => $request->company_id,
-            'Product_id' => $request->Product_id,
-            'team_id' => $request->team_id,
-            'priority_id' => $request->priority_id,
-            'Source_budget_id' => $request->Source_budget_id,
-            'Product_detail' => $request->Product_detail,
-            'product_value' => $productValue,
-            'fiscalyear' => $request->fiscalyear,
-            'contact_start_date' => $request->contact_start_date,
-            'date_of_closing_of_sale' => $request->date_of_closing_of_sale,
-            'sales_can_be_close' => $request->sales_can_be_close,
-            'remark' => $request->remark ?? '',
-            'contact_person' => $request->contact_person,
-            'contact_phone' => $request->contact_phone,
-            'contact_email' => $request->contact_email,
-            'contact_note' => $request->contact_note,
-            'Step_id' => $stepId ?? 1,
-            'present' => 0,
-            'present_date' => null,
-            'budgeted' => 0,
-            'budgeted_date' => null,
-            'tor' => 0,
-            'tor_date' => null,
-            'bidding' => 0,
-            'bidding_date' => null,
-            'win' => 0,
-            'win_date' => null,
-            'lost' => 0,
-            'lost_date' => null,
-        ]);
+        DB::transaction(function () use ($request, $productValue, $stepId) {
+            // Create transactional record
+            $transactional = Transactional::create([
 
-        // Save transactional steps if any
-        if ($request->has('step') && is_array($request->step)) {
-            foreach ($request->step as $levelId => $value) {
-                if ($value && isset($request->step_date[$levelId]) && $request->step_date[$levelId]) {
-                    TransactionalStep::create([
-                        'transac_id' => $transactional->transac_id,
-                        'level_id' => $levelId,
-                        'date' => $request->step_date[$levelId],
-                    ]);
+                'user_id' => auth()->id(),
+                'company_id' => $request->company_id,
+                'Product_id' => $request->Product_id,
+                'team_id' => $request->team_id,
+                'priority_id' => $request->priority_id,
+                'Source_budget_id' => $request->Source_budget_id,
+                'Product_detail' => $request->Product_detail,
+                'product_value' => $productValue,
+                'fiscalyear' => $request->fiscalyear,
+                'contact_start_date' => $request->contact_start_date,
+                'date_of_closing_of_sale' => $request->date_of_closing_of_sale,
+                'sales_can_be_close' => $request->sales_can_be_close,
+                'remark' => $request->remark ?? '',
+                'contact_person' => $request->contact_person,
+                'contact_phone' => $request->contact_phone,
+                'contact_email' => $request->contact_email,
+                'contact_note' => $request->contact_note,
+                'Step_id' => $stepId ?? 1,
+                'present' => 0,
+                'present_date' => null,
+                'budgeted' => 0,
+                'budgeted_date' => null,
+                'tor' => 0,
+                'tor_date' => null,
+                'bidding' => 0,
+                'bidding_date' => null,
+                'win' => 0,
+                'win_date' => null,
+                'lost' => 0,
+                'lost_date' => null,
+            ]);
+
+            // Save transactional steps if any
+            if ($request->has('step') && is_array($request->step)) {
+                foreach ($request->step as $levelId => $value) {
+                    if ($value && isset($request->step_date[$levelId]) && $request->step_date[$levelId]) {
+                        TransactionalStep::create([
+                            'transac_id' => $transactional->transac_id,
+                            'level_id' => $levelId,
+                            'date' => $request->step_date[$levelId],
+                        ]);
+                    }
                 }
             }
-        }
+            ProjectStatusService::sync((int) $transactional->transac_id);
+        });
 
         return redirect()->route('user.dashboard')->with('success', 'บันทึกข้อมูลการขายเรียบร้อยแล้ว');
     }
@@ -775,38 +789,46 @@ class UserController extends Controller
 
             $stepId = ProjectTimelineValidator::latestSelectedStepId($request->all());
 
-            $transaction->update([
-                'company_id'               => $request->company_id,
-                'Product_id'               => $request->Product_id,
-                'team_id'                  => $request->team_id,
-                'priority_id'              => $request->priority_id,
-                'Source_budget_id'         => $request->Source_budget_id,
-                'Product_detail'           => $request->Product_detail,
-                'product_value'            => $productValue,
-                'fiscalyear'               => $request->fiscalyear,
-                'contact_start_date'       => $request->contact_start_date,
-                'date_of_closing_of_sale'  => $request->date_of_closing_of_sale ?: null,
-                'sales_can_be_close'       => $request->sales_can_be_close ?: null,
-                'remark'                   => $request->remark ?? '',
-                'contact_person'           => $request->contact_person,
-                'contact_phone'            => $request->contact_phone,
-                'contact_email'            => $request->contact_email,
-                'contact_note'             => $request->contact_note,
-                'Step_id'                  => $stepId ?? $transaction->Step_id,
-            ]);
+            DB::transaction(function () use ($request, $id, $stepId, $productValue) {
+                $transaction = Transactional::whereKey($id)
+                    ->where('user_id', auth()->id())
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            TransactionalStep::where('transac_id', $id)->delete();
-            if ($request->has('step') && is_array($request->step)) {
-                foreach ($request->step as $levelId => $value) {
-                    if ($value && isset($request->step_date[$levelId]) && $request->step_date[$levelId]) {
-                        TransactionalStep::create([
-                            'transac_id' => $id,
-                            'level_id'   => $levelId,
-                            'date'       => $request->step_date[$levelId],
-                        ]);
+                $transaction->update([
+                    'company_id'               => $request->company_id,
+                    'Product_id'               => $request->Product_id,
+                    'team_id'                  => $request->team_id,
+                    'priority_id'              => $request->priority_id,
+                    'Source_budget_id'         => $request->Source_budget_id,
+                    'Product_detail'           => $request->Product_detail,
+                    'product_value'            => $productValue,
+                    'fiscalyear'               => $request->fiscalyear,
+                    'contact_start_date'       => $request->contact_start_date,
+                    'date_of_closing_of_sale'  => $request->date_of_closing_of_sale ?: null,
+                    'sales_can_be_close'       => $request->sales_can_be_close ?: null,
+                    'remark'                   => $request->remark ?? '',
+                    'contact_person'           => $request->contact_person,
+                    'contact_phone'            => $request->contact_phone,
+                    'contact_email'            => $request->contact_email,
+                    'contact_note'             => $request->contact_note,
+                    'Step_id'                  => $stepId ?? $transaction->Step_id,
+                ]);
+
+                TransactionalStep::where('transac_id', $id)->delete();
+                if ($request->has('step') && is_array($request->step)) {
+                    foreach ($request->step as $levelId => $value) {
+                        if ($value && isset($request->step_date[$levelId]) && $request->step_date[$levelId]) {
+                            TransactionalStep::create([
+                                'transac_id' => $id,
+                                'level_id'   => $levelId,
+                                'date'       => $request->step_date[$levelId],
+                            ]);
+                        }
                     }
                 }
-            }
+                ProjectStatusService::sync((int) $id);
+            }, 3);
 
             return response()->json(['success' => true, 'message' => 'อัพเดทข้อมูลเรียบร้อยแล้ว']);
         } catch (\Exception $e) {
@@ -846,39 +868,47 @@ class UserController extends Controller
 
             $stepId = ProjectTimelineValidator::latestSelectedStepId($request->all());
 
-            $transaction->update([
-                'company_id' => $request->company_id,
-                'Product_id' => $request->Product_id,
-                'team_id' => $request->team_id,
-                'priority_id' => $request->priority_id,
-                'Source_budget_id' => $request->Source_budget_id,
-                'Product_detail' => $request->Product_detail,
-                'product_value' => $productValue,
-                'fiscalyear' => $request->fiscalyear,
-                'contact_start_date' => $request->contact_start_date,
-                'date_of_closing_of_sale' => $request->date_of_closing_of_sale,
-                'sales_can_be_close' => $request->sales_can_be_close,
-                'remark' => $request->remark ?? '',
-                'contact_person' => $request->contact_person,
-                'contact_phone' => $request->contact_phone,
-                'contact_email' => $request->contact_email,
-                'contact_note' => $request->contact_note,
-                'Step_id' => $stepId ?? $transaction->Step_id,
-            ]);
+            DB::transaction(function () use ($request, $id, $stepId, $productValue) {
+                $transaction = Transactional::whereKey($id)
+                    ->where('user_id', auth()->id())
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            TransactionalStep::where('transac_id', $id)->delete();
+                $transaction->update([
+                    'company_id' => $request->company_id,
+                    'Product_id' => $request->Product_id,
+                    'team_id' => $request->team_id,
+                    'priority_id' => $request->priority_id,
+                    'Source_budget_id' => $request->Source_budget_id,
+                    'Product_detail' => $request->Product_detail,
+                    'product_value' => $productValue,
+                    'fiscalyear' => $request->fiscalyear,
+                    'contact_start_date' => $request->contact_start_date,
+                    'date_of_closing_of_sale' => $request->date_of_closing_of_sale,
+                    'sales_can_be_close' => $request->sales_can_be_close,
+                    'remark' => $request->remark ?? '',
+                    'contact_person' => $request->contact_person,
+                    'contact_phone' => $request->contact_phone,
+                    'contact_email' => $request->contact_email,
+                    'contact_note' => $request->contact_note,
+                    'Step_id' => $stepId ?? $transaction->Step_id,
+                ]);
 
-            if ($request->has('step') && is_array($request->step)) {
-                foreach ($request->step as $levelId => $value) {
-                    if ($value && isset($request->step_date[$levelId]) && $request->step_date[$levelId]) {
-                        TransactionalStep::create([
-                            'transac_id' => $id,
-                            'level_id' => $levelId,
-                            'date' => $request->step_date[$levelId],
-                        ]);
+                TransactionalStep::where('transac_id', $id)->delete();
+
+                if ($request->has('step') && is_array($request->step)) {
+                    foreach ($request->step as $levelId => $value) {
+                        if ($value && isset($request->step_date[$levelId]) && $request->step_date[$levelId]) {
+                            TransactionalStep::create([
+                                'transac_id' => $id,
+                                'level_id' => $levelId,
+                                'date' => $request->step_date[$levelId],
+                            ]);
+                        }
                     }
                 }
-            }
+                ProjectStatusService::sync((int) $id);
+            }, 3);
 
             return redirect()->route('user.dashboard.table')->with('success', 'อัพเดทข้อมูลเรียบร้อยแล้ว');
         } catch (\Exception $e) {
@@ -893,8 +923,8 @@ class UserController extends Controller
         $roles = RoleCatalog::orderBy('role')->get();
         $positions = Position::orderBy('position')->get();
         $twoFactorEnabled = $user->two_factor_enabled;
-        $profileStats = DB::table('transactional as t')
-            ->leftJoin('step as s', 't.Step_id', '=', 's.level_id')
+        $profileStats = ProjectStatusService::base()
+            ->leftJoin('step as s', 'latest_step.level_id', '=', 's.level_id')
             ->whereNull('t.deleted_at')
             ->where('t.user_id', $user->user_id)
             ->selectRaw('COUNT(t.transac_id) as project_count, SUM(CASE WHEN s.orderlv = 5 THEN 1 ELSE 0 END) as win_count')
@@ -1063,7 +1093,8 @@ class UserController extends Controller
         $effectiveDate = $this->dashboardEffectiveDateSql();
 
         return $this->accurateUserDashboardBaseQuery((int) $userId, $year, $quarter)
-            ->selectRaw("DATE_FORMAT({$effectiveDate}, '%Y-%m') as month")
+            ->selectRaw("COALESCE(DATE_FORMAT({$effectiveDate}, '%Y-%m'), 'ไม่ระบุ') as month")
+            ->selectRaw('SUM(CASE WHEN current_step.orderlv IS NULL THEN t.product_value ELSE 0 END) as unknown_value')
             ->selectRaw('SUM(CASE WHEN current_step.orderlv = 1 THEN t.product_value ELSE 0 END) as present_value')
             ->selectRaw('SUM(CASE WHEN current_step.orderlv = 2 THEN t.product_value ELSE 0 END) as budgeted_value')
             ->selectRaw('SUM(CASE WHEN current_step.orderlv = 3 THEN t.product_value ELSE 0 END) as tor_value')
@@ -1135,37 +1166,12 @@ class UserController extends Controller
 
     private function accurateUserDashboardBaseQuery(int $userId, ?int $year, ?int $quarter)
     {
-        $latestIds = DB::table('transactional_step')
-            ->selectRaw('transac_id, MAX(transacstep_id) as max_step_id')
-            ->groupBy('transac_id');
-
-        $latestSteps = DB::table('transactional_step as latest_history')
-            ->joinSub($latestIds, 'latest_ids', function ($join) {
-                $join->on('latest_ids.transac_id', '=', 'latest_history.transac_id')
-                    ->on('latest_ids.max_step_id', '=', 'latest_history.transacstep_id');
-            })
-            ->select('latest_history.transac_id', 'latest_history.level_id', 'latest_history.date');
-
-        $query = DB::table('transactional as t')
-            ->leftJoinSub($latestSteps, 'latest_step', 'latest_step.transac_id', '=', 't.transac_id')
-            ->leftJoin('step as current_step', 'current_step.level_id', '=', 'latest_step.level_id')
-            ->whereNull('t.deleted_at')
-            ->where('t.user_id', $userId);
-
-        if ($year !== null) {
-            $query->where('t.fiscalyear', $year);
-        }
-
-        if ($quarter !== null) {
-            $query->whereRaw('QUARTER(' . $this->dashboardEffectiveDateSql() . ') = ?', [$quarter]);
-        }
-
-        return $query;
+        return ProjectStatusService::filterPeriod(ProjectStatusService::base()->where('t.user_id', $userId), $year, $quarter);
     }
 
     private function dashboardEffectiveDateSql(): string
     {
-        return 'COALESCE(latest_step.date, t.contact_start_date)';
+        return ProjectStatusService::dateSql();
     }
 
     private function resolveDashboardYearFilter(Request $request)
