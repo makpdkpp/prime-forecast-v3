@@ -166,6 +166,34 @@ class AuthController extends Controller
         return redirect()->route('login');
     }
 
+    public function toggleTwoFactor(Request $request)
+    {
+        $data = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'current_password' => ['required', 'string'],
+        ]);
+
+        $user = $request->user();
+        if (!$user->verifyCurrentPassword($data['current_password'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
+            ], 422);
+        }
+
+        $user->two_factor_enabled = $request->boolean('enabled');
+        $user->save();
+
+        $status = $user->two_factor_enabled ? 'เปิด' : 'ปิด';
+
+        return response()->json([
+            'success' => true,
+            'enabled' => $user->two_factor_enabled,
+            'message' => $status . 'การใช้งาน 2FA เรียบร้อยแล้ว',
+        ]);
+    }
+
+
     public function showTwoFactorVerify(Request $request)
     {
         if (! $request->session()->has('2fa_user_id')) {

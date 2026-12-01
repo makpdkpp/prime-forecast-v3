@@ -1018,6 +1018,7 @@ class AdminController extends Controller
     public function editSales($id)
     {
         $transaction = Transactional::findOrFail($id);
+        $this->authorize('update', $transaction);
         
         // Cache master data for 1 hour (3600 seconds)
         $companies = \Cache::remember('companies_list', 3600, function() {
@@ -1069,6 +1070,7 @@ class AdminController extends Controller
 
     public function updateSales(Request $request, $id)
     {
+        $this->authorize('update', Transactional::findOrFail($id));
 
         // Validation
         $validator = Validator::make($request->all(), [
@@ -1109,6 +1111,7 @@ class AdminController extends Controller
 
             DB::transaction(function () use ($request, $id, $stepId, $productValue) {
                 $transaction = Transactional::whereKey($id)->lockForUpdate()->firstOrFail();
+                $this->authorize('update', $transaction);
 
                 // Update transactional record
                 $transaction->update([
@@ -1160,6 +1163,8 @@ class AdminController extends Controller
                 // Admin
                 return redirect()->route('admin.dashboard.table')->with('success', 'อัพเดทข้อมูลเรียบร้อยแล้ว');
             }
+        } catch (\Illuminate\Auth\Access\AuthorizationException | \Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            throw $e;
         } catch (\Exception $e) {
             report($e);
             return redirect()->back()->with('error', 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');
@@ -1172,7 +1177,12 @@ class AdminController extends Controller
             $deleted = DB::transaction(function () use ($id) {
                 $transaction = Transactional::whereKey($id)->lockForUpdate()->first();
 
-                return $transaction ? $transaction->delete() : false;
+                if (!$transaction) {
+                    return false;
+                }
+                $this->authorize('delete', $transaction);
+
+                return $transaction->delete();
             }, 3);
 
             if (!$deleted) {
@@ -1183,6 +1193,8 @@ class AdminController extends Controller
             $this->flushAdminDashboardCache();
 
             return redirect()->route('admin.dashboard.table')->with('success', 'ลบข้อมูลเรียบร้อยแล้ว');
+        } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             report($e);
             return redirect()->back()->with('error', 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');
@@ -1192,6 +1204,7 @@ class AdminController extends Controller
     public function transferSales($id)
     {
         $transaction = Transactional::with(['user', 'company', 'team'])->findOrFail($id);
+        $this->authorize('transfer', $transaction);
         
         $users = User::where('role_id', 3)
             ->where('user_id', '!=', $transaction->user_id)
@@ -1212,6 +1225,7 @@ class AdminController extends Controller
 
     public function processTransfer(Request $request, $id)
     {
+        $this->authorize('transfer', Transactional::findOrFail($id));
         $validated = $request->validate([
             'to_user_id' => 'required|integer|exists:user,user_id',
             'to_team_id' => 'required|integer|exists:team_catalog,team_id',
@@ -1220,6 +1234,7 @@ class AdminController extends Controller
 
         DB::transaction(function () use ($id, $validated) {
             $transaction = Transactional::whereKey($id)->lockForUpdate()->firstOrFail();
+            $this->authorize('transfer', $transaction);
             $receiverId = (int) $validated['to_user_id'];
             $teamId = (int) $validated['to_team_id'];
 
@@ -1269,6 +1284,7 @@ class AdminController extends Controller
     public function getTransferHistory($id)
     {
         $transaction = Transactional::with(['user', 'company'])->findOrFail($id);
+        $this->authorize('view', $transaction);
         
         $transferHistory = \App\Models\TransactionalTransferHistory::with([
             'fromUser', 
@@ -1354,36 +1370,6 @@ class AdminController extends Controller
         }
     }
 
-    public function toggleTwoFactor(\Illuminate\Http\Request $request)
-    {
-        $user = auth()->user();
-
-        $request->validate(['enabled' => 'required|boolean']);
-        $enabled = $request->boolean('enabled');
-
-        if ($user->two_factor_enabled && !$enabled) {
-            $request->validate(['current_password' => 'required|string']);
-
-            if (!$user->verifyCurrentPassword($request->current_password)) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
-                ], 422);
-            }
-        }
-        
-        $user->two_factor_enabled = $enabled;
-        $user->save();
-        
-        $status = $user->two_factor_enabled ? 'เปิด' : 'ปิด';
-        
-        return response()->json([
-            'success' => true,
-            'enabled' => $user->two_factor_enabled,
-            'message' => $status . 'การใช้งาน 2FA เรียบร้อยแล้ว'
-        ]);
-    }
-    
     private function accurateDashboardBaseQuery(?int $year, ?int $quarter)
     {
         return ProjectStatusService::filterPeriod(ProjectStatusService::base(), $year, $quarter);

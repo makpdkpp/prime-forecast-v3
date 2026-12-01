@@ -18,6 +18,9 @@
 
 <div class="pf-v3">
     <main class="pf-shell">
+        @if($readOnly)
+            <div class="alert alert-warning" role="status">หมดสมาชิกทีมของโครงการ คุณยังดูข้อมูลได้ กรุณาติดต่อผู้ดูแลระบบหากต้องการแก้ไข</div>
+        @endif
         @if($errors->any())
             <div class="pf-alert pf-alert-danger"><i class="fas fa-exclamation-circle"></i><span>บันทึกยังไม่สำเร็จ กรุณาตรวจสอบข้อมูลที่ระบุด้านล่าง</span></div>
         @endif
@@ -28,12 +31,12 @@
         <header class="pf-page-head">
             <div>
                 <a href="{{ route('user.dashboard.table') }}" class="pf-back"><i class="fas fa-arrow-left"></i> กลับรายการโครงการ</a>
-                <h1>แก้ไขโครงการ</h1>
+                <h1>{{ $readOnly ? 'ดูโครงการ' : 'แก้ไขโครงการ' }}</h1>
                 <p>PF-{{ str_pad($transaction->transac_id, 6, '0', STR_PAD_LEFT) }} · อัปเดตล่าสุด {{ optional($transaction->updated_at)->locale('th')->diffForHumans() ?? '-' }}</p>
             </div>
             <div class="pf-head-actions">
                 <span class="pf-status" data-status="{{ $currentStep->level ?? '' }}">{{ $currentStep->level ?? 'Draft' }}</span>
-                <button type="submit" form="salesForm" class="pf-btn pf-btn-primary"><i class="fas fa-save"></i> บันทึกการแก้ไข</button>
+                @unless($readOnly)<button type="submit" form="salesForm" class="pf-btn pf-btn-primary"><i class="fas fa-save"></i> บันทึกการแก้ไข</button>@endunless
             </div>
         </header>
 
@@ -53,12 +56,14 @@
             <form action="{{ route('user.sales.update', $transaction->transac_id) }}" method="POST" id="salesForm" data-pf-sales-form autocomplete="off" class="pf-card pf-form-card">
                 @csrf
                 @method('PUT')
-                @include('user.sales._form-fields')
+                <fieldset @disabled($readOnly)>
+                    @include('user.sales._form-fields')
+                </fieldset>
 
                 <div class="pf-form-actions">
                     <span class="pf-dirty" data-dirty-indicator><i class="fas fa-circle"></i>&nbsp; การเปลี่ยนแปลงยังไม่ถูกบันทึก</span>
                     <a href="{{ route('user.dashboard.table') }}" class="pf-btn">ยกเลิก</a>
-                    <button type="submit" class="pf-btn pf-btn-primary"><i class="fas fa-save"></i> บันทึกการแก้ไข</button>
+                    @unless($readOnly)<button type="submit" class="pf-btn pf-btn-primary"><i class="fas fa-save"></i> บันทึกการแก้ไข</button>@endunless
                 </div>
             </form>
         </div>

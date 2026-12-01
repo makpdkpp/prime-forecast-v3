@@ -505,12 +505,6 @@ return [
             'icon' => 'fas fa-user',
             'can' => 'user',
         ],
-        [
-            'text' => 'ออกจากระบบ',
-            'url' => 'logout',
-            'icon' => 'fas fa-sign-out-alt',
-            'method' => 'post',
-        ],
     ],
 
     /*

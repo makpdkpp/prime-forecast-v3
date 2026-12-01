@@ -1176,36 +1176,6 @@ class TeamAdminController extends Controller
         }
     }
 
-    public function toggleTwoFactor(\Illuminate\Http\Request $request)
-    {
-        $user = auth()->user();
-
-        $request->validate(['enabled' => 'required|boolean']);
-        $enabled = $request->boolean('enabled');
-
-        if ($user->two_factor_enabled && !$enabled) {
-            $request->validate(['current_password' => 'required|string']);
-
-            if (!$user->verifyCurrentPassword($request->current_password)) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
-                ], 422);
-            }
-        }
-        
-        $user->two_factor_enabled = $enabled;
-        $user->save();
-        
-        $status = $user->two_factor_enabled ? 'เปิด' : 'ปิด';
-        
-        return response()->json([
-            'success' => true,
-            'enabled' => $user->two_factor_enabled,
-            'message' => $status . 'การใช้งาน 2FA เรียบร้อยแล้ว'
-        ]);
-    }
-
     public function editSales($id)
     {
         $user = Auth::user();
@@ -1219,6 +1189,7 @@ class TeamAdminController extends Controller
         // Find transaction and verify it belongs to user's team
         $transaction = \App\Models\Transactional::whereIn('team_id', $userTeams)
             ->findOrFail($id);
+        $this->authorize('update', $transaction);
         
         // Cache master data for 1 hour
         $companies = \Cache::remember('companies_list', 3600, function() {
@@ -1281,6 +1252,7 @@ class TeamAdminController extends Controller
         // Find transaction and verify it belongs to user's team
         $transaction = \App\Models\Transactional::whereIn('team_id', $userTeams)
             ->findOrFail($id);
+        $this->authorize('update', $transaction);
         
         // Validation
         $validator = Validator::make($request->all(), [
@@ -1323,6 +1295,9 @@ class TeamAdminController extends Controller
                     ->whereIn('team_id', $userTeams)
                     ->lockForUpdate()
                     ->firstOrFail();
+                $this->authorize('update', $transaction);
+                abort_unless(DB::table('transactional_team')->where('user_id', auth()->id())
+                    ->where('team_id', $request->integer('team_id'))->lockForUpdate()->first(), 403);
 
                 $transaction->update([
                     'user_id' => $request->user_id,
@@ -1362,6 +1337,8 @@ class TeamAdminController extends Controller
             }, 3);
 
             return redirect()->route('teamadmin.dashboard.table')->with('success', 'อัพเดทข้อมูลเรียบร้อยแล้ว');
+        } catch (\Illuminate\Auth\Access\AuthorizationException | \Illuminate\Database\Eloquent\ModelNotFoundException | \Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            throw $e;
         } catch (\Exception $e) {
             report($e);
             return redirect()->back()->with('error', 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');

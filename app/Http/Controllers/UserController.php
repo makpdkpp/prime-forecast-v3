@@ -610,7 +610,7 @@ class UserController extends Controller
         ProjectTimelineValidator::attach($validator, $request->all());
         $validated = $validator->validate();
 
-        abort_unless($this->currentUserBelongsToTeam((int) $validated['team_id']), 403);
+        $this->authorize('create', [Transactional::class, (int) $validated['team_id']]);
 
         // Remove comma from product_value and convert to number
         $productValue = str_replace(',', '', $request->product_value);
@@ -618,7 +618,8 @@ class UserController extends Controller
         // Get the highest step level selected
         $stepId = ProjectTimelineValidator::latestSelectedStepId($request->all());
 
-        DB::transaction(function () use ($request, $productValue, $stepId) {
+        DB::transaction(function () use ($request, $productValue, $stepId, $validated) {
+            $this->authorize('create', [Transactional::class, (int) $validated['team_id']]);
             // Create transactional record
             $transactional = Transactional::create([
 
@@ -677,6 +678,8 @@ class UserController extends Controller
         $transaction = Transactional::where('transac_id', $id)
             ->where('user_id', auth()->id())
             ->firstOrFail();
+        $this->authorize('view', $transaction);
+        $readOnly = \Illuminate\Support\Facades\Gate::denies('update', $transaction);
         
         // Cache master data for 1 hour
         $companies = \Cache::remember('companies_list', 3600, function() {
@@ -701,6 +704,9 @@ class UserController extends Controller
         
         // Get teams for this user (user-specific, not cached)
         $teamIds = TransactionalTeam::where('user_id', auth()->id())->pluck('team_id');
+        if ($readOnly) {
+            $teamIds->push($transaction->team_id);
+        }
         $teams = TeamCatalog::whereIn('team_id', $teamIds)->orderBy('team')->get();
         
         // Get transaction steps (transaction-specific, not cached)
@@ -710,6 +716,7 @@ class UserController extends Controller
         
         return view('user.sales.edit', compact(
             'transaction',
+            'readOnly',
             'companies',
             'products',
             'priorities',
@@ -725,6 +732,7 @@ class UserController extends Controller
         $transaction = Transactional::where('transac_id', $id)
             ->where('user_id', auth()->id())
             ->firstOrFail();
+        $this->authorize('view', $transaction);
 
         $companies  = \Cache::remember('companies_list',  3600, fn() => CompanyCatalog::orderBy('company')->get());
         $products   = \Cache::remember('products_list',   3600, fn() => ProductGroup::orderBy('product')->get());
@@ -745,6 +753,7 @@ class UserController extends Controller
 
         return response()->json([
             'transaction'      => $transaction,
+            'can_update'       => \Illuminate\Support\Facades\Gate::allows('update', $transaction),
             'companies'        => $companies,
             'products'         => $products,
             'priorities'       => $priorities,
@@ -760,6 +769,7 @@ class UserController extends Controller
         $transaction = Transactional::where('transac_id', $id)
             ->where('user_id', auth()->id())
             ->firstOrFail();
+        $this->authorize('update', $transaction);
 
         $validator = Validator::make($request->all(), [
             'Product_detail'           => 'required|max:255',
@@ -782,7 +792,7 @@ class UserController extends Controller
             return response()->json(['success' => false, 'errors' => $validator->errors()], 422);
         }
 
-        abort_unless($this->currentUserBelongsToTeam((int) $request->team_id), 403);
+        $this->authorize('create', [Transactional::class, $request->integer('team_id')]);
 
         try {
             $productValue = str_replace(',', '', $request->product_value);
@@ -794,6 +804,8 @@ class UserController extends Controller
                     ->where('user_id', auth()->id())
                     ->lockForUpdate()
                     ->firstOrFail();
+                $this->authorize('update', $transaction);
+                $this->authorize('create', [Transactional::class, $request->integer('team_id')]);
 
                 $transaction->update([
                     'company_id'               => $request->company_id,
@@ -831,6 +843,8 @@ class UserController extends Controller
             }, 3);
 
             return response()->json(['success' => true, 'message' => 'อัพเดทข้อมูลเรียบร้อยแล้ว']);
+        } catch (\Illuminate\Auth\Access\AuthorizationException | \Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            throw $e;
         } catch (\Exception $e) {
             report($e);
             return response()->json(['success' => false, 'message' => 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง'], 500);
@@ -842,6 +856,7 @@ class UserController extends Controller
         $transaction = Transactional::where('transac_id', $id)
             ->where('user_id', auth()->id())
             ->firstOrFail();
+        $this->authorize('update', $transaction);
         
         $validator = Validator::make($request->all(), [
             'Product_detail' => 'required|max:255',
@@ -861,7 +876,7 @@ class UserController extends Controller
         ProjectTimelineValidator::attach($validator, $request->all());
         $validator->validate();
 
-        abort_unless($this->currentUserBelongsToTeam((int) $request->team_id), 403);
+        $this->authorize('create', [Transactional::class, $request->integer('team_id')]);
 
         try {
             $productValue = str_replace(',', '', $request->product_value);
@@ -873,6 +888,8 @@ class UserController extends Controller
                     ->where('user_id', auth()->id())
                     ->lockForUpdate()
                     ->firstOrFail();
+                $this->authorize('update', $transaction);
+                $this->authorize('create', [Transactional::class, $request->integer('team_id')]);
 
                 $transaction->update([
                     'company_id' => $request->company_id,
@@ -911,6 +928,8 @@ class UserController extends Controller
             }, 3);
 
             return redirect()->route('user.dashboard.table')->with('success', 'อัพเดทข้อมูลเรียบร้อยแล้ว');
+        } catch (\Illuminate\Auth\Access\AuthorizationException | \Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            throw $e;
         } catch (\Exception $e) {
             report($e);
             return redirect()->back()->with('error', 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');
@@ -931,36 +950,6 @@ class UserController extends Controller
             ->first();
         
         return view('user.profile', compact('user', 'roles', 'positions', 'twoFactorEnabled', 'profileStats'));
-    }
-
-    public function toggleTwoFactor(Request $request)
-    {
-        $user = auth()->user();
-
-        $request->validate(['enabled' => 'required|boolean']);
-        $enabled = $request->boolean('enabled');
-
-        if ($user->two_factor_enabled && !$enabled) {
-            $request->validate(['current_password' => 'required|string']);
-
-            if (!$user->verifyCurrentPassword($request->current_password)) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
-                ], 422);
-            }
-        }
-        
-        $user->two_factor_enabled = $enabled;
-        $user->save();
-        
-        $status = $user->two_factor_enabled ? 'เปิด' : 'ปิด';
-        
-        return response()->json([
-            'success' => true,
-            'enabled' => $user->two_factor_enabled,
-            'message' => $status . 'การใช้งาน 2FA เรียบร้อยแล้ว'
-        ]);
     }
 
     public function updateProfile(Request $request)
@@ -1229,11 +1218,4 @@ class UserController extends Controller
         $params[] = $quarter;
     }
 
-    private function currentUserBelongsToTeam(int $teamId): bool
-    {
-        return TransactionalTeam::query()
-            ->where('user_id', auth()->id())
-            ->where('team_id', $teamId)
-            ->exists();
-    }
 }

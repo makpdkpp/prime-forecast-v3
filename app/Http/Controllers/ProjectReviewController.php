@@ -11,6 +11,7 @@ class ProjectReviewController extends Controller
     private function visible(Request $request)
     {
         $user = $request->user();
+        abort_unless($user->is_active, 403);
         $query = Status::base()->whereNotNull('t.review_reason');
         switch ((int) $user->role_id) {
             case 1: return $query;
@@ -62,6 +63,7 @@ class ProjectReviewController extends Controller
         $data = $request->validate(['fingerprint' => 'required|string|size:64', 'note' => 'required|string|max:500', 'actual_date' => 'nullable|date_format:Y-m-d']);
         DB::transaction(function () use ($request, $id, $data) {
             $p = DB::table('transactional')->whereNull('deleted_at')->where('transac_id', $id)->where('user_id', $request->user()->user_id)->lockForUpdate()->firstOrFail();
+            $this->authorize('update', (new \App\Models\Transactional)->newFromBuilder((array) $p));
             [$state] = Status::derive($p);
             abort_unless($p->needs_review && hash_equals($state['review_fingerprint'], $data['fingerprint']), 409);
             abort_if(array_intersect(explode(',', (string) $state['review_reason']), ['no_step_history', 'step_without_date', 'unmapped_step']), 422, 'กรุณากรอกสถานะและวันที่จริงในหน้าแก้ไขโครงการ');

@@ -20,10 +20,16 @@ class SecurityHeadersTest extends TestCase
         $response->assertHeader('Permissions-Policy');
     }
 
-    public function test_logout_get_redirects_to_login_after_signing_out(): void
+    public function test_logout_requires_post(): void
     {
-        $this->get('/logout')
-            ->assertRedirect('/login');
+        $user = new \App\Models\User();
+        $user->user_id = 1;
+
+        $this->actingAs($user)->get('/logout')->assertStatus(405);
+        $this->assertAuthenticatedAs($user);
+
+        $this->post('/logout')->assertRedirect('/login');
+        $this->assertGuest();
     }
 
     public function test_untrusted_host_is_rejected(): void

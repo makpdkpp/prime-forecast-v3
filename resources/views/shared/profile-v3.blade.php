@@ -55,11 +55,11 @@
                     <header><div><h2>ความปลอดภัย</h2><p>เพิ่มการป้องกันให้บัญชีของคุณ</p></div><span class="pf-security-state {{ $twoFactorEnabled ? 'is-on' : '' }}" id="twoFactorState">{{ $twoFactorEnabled ? 'เปิดใช้งาน' : 'ปิดใช้งาน' }}</span></header>
                     <div class="pf-security-row">
                         <span class="pf-security-icon"><i class="fas fa-shield-alt"></i></span>
-                        <div><b>การยืนยันตัวตนสองขั้นตอน</b><small>รับรหัส OTP ผ่านอีเมลทุกครั้งที่เข้าสู่ระบบ</small><div id="twoFactorMessage" class="pf-hint"></div></div>
-                        <label class="pf-toggle"><input type="checkbox" id="twoFactorToggle" data-endpoint="{{ route($routePrefix.'.profile.toggle-2fa') }}" data-csrf="{{ csrf_token() }}" {{ $twoFactorEnabled ? 'checked' : '' }}><i></i></label>
+                        <div><b>การยืนยันตัวตนสองขั้นตอน</b><small>รับรหัส OTP ผ่านอีเมลทุกครั้งที่เข้าสู่ระบบ</small><div id="twoFactorMessage" class="pf-hint" aria-live="polite"></div></div>
+                        <label class="pf-toggle"><input type="checkbox" id="twoFactorToggle" aria-label="การยืนยันตัวตนสองขั้นตอน" data-endpoint="{{ route($routePrefix.'.profile.toggle-2fa') }}" data-csrf="{{ csrf_token() }}" {{ $twoFactorEnabled ? 'checked' : '' }}><i></i></label>
                     </div>
-                    <div class="pf-security-password {{ $twoFactorEnabled ? '' : 'd-none' }}" id="twoFactorPasswordPanel">
-                        <label for="twoFactorPassword">หากต้องการปิด 2FA กรุณายืนยันรหัสผ่านปัจจุบัน</label>
+                    <div class="pf-security-password" id="twoFactorPasswordPanel">
+                        <label for="twoFactorPassword">กรอกรหัสผ่านปัจจุบันก่อนเปิดหรือปิด 2FA</label>
                         <input type="password" id="twoFactorPassword" class="pf-search" autocomplete="current-password" placeholder="รหัสผ่านปัจจุบัน">
                     </div>
                     <div class="pf-security-row">

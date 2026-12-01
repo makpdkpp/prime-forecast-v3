@@ -44,7 +44,6 @@ Route::post('/forgot-password', [AuthController::class, 'sendResetPasswordLink']
 Route::get('/reset-password/{token}', [AuthController::class, 'showResetPasswordForm'])->name('password.reset');
 Route::post('/reset-password/{token}', [AuthController::class, 'resetPassword'])->name('password.update');
 Route::get('/post-login-loading', [AuthController::class, 'postLoginLoading'])->name('postlogin.loading');
-Route::get('/logout', [AuthController::class, 'logout']);
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 Route::get('/.well-known/oauth-protected-resource', [McpOAuthController::class, 'protectedResource'])->name('mcp.oauth.protected-resource');
@@ -94,7 +93,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/sales/{id}/transfer-history', [AdminController::class, 'getTransferHistory'])->name('sales.transfer.history');
         Route::get('/profile', [AdminController::class, 'profile'])->name('profile');
         Route::put('/profile', [AdminController::class, 'updateProfile'])->name('profile.update');
-        Route::post('/profile/toggle-2fa', [AdminController::class, 'toggleTwoFactor'])->name('profile.toggle-2fa');
+        Route::post('/profile/toggle-2fa', [AuthController::class, 'toggleTwoFactor'])->middleware('throttle:5,1,two-factor-settings')->name('profile.toggle-2fa');
         Route::get('/mcp-audit-logs', [McpAuditLogController::class, 'index'])->name('mcp-audit-logs.index');
         Route::get('/mcp-audit-logs/export', [McpAuditLogController::class, 'export'])->name('mcp-audit-logs.export');
 
@@ -125,8 +124,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/reports/windate', [AdminController::class, 'reportWindate'])->name('reports.windate');
         Route::post('/reports/windate/data', [AdminController::class, 'reportWindateData'])->name('reports.windate.data');
 
-        // Migration management is deliberately absent from production routes.
-        if (! app()->isProduction()) {
+        Route::middleware(\App\Http\Middleware\AllowMigrationUi::class)->group(function () {
             Route::get('/migration', [MigrationController::class, 'index'])->name('migration.index');
             Route::get('/migration/status', [MigrationController::class, 'status'])->name('migration.status');
             Route::post('/migration/run', [MigrationController::class, 'run'])->name('migration.run');
@@ -134,7 +132,7 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/migration/rollback', [MigrationController::class, 'rollback'])->name('migration.rollback');
             Route::get('/migration/schema', [MigrationController::class, 'schema'])->name('migration.schema');
             Route::get('/migration/logs', [MigrationController::class, 'logs'])->name('migration.logs');
-        }
+        });
     });
 
     // Team Admin routes (role_id = 2)
@@ -147,7 +145,7 @@ Route::middleware(['auth'])->group(function () {
         Route::put('/sales/{id}', [TeamAdminController::class, 'updateSales'])->middleware('throttle:30,1')->name('sales.update');
         Route::get('/profile', [TeamAdminController::class, 'profile'])->name('profile');
         Route::put('/profile', [TeamAdminController::class, 'updateProfile'])->name('profile.update');
-        Route::post('/profile/toggle-2fa', [TeamAdminController::class, 'toggleTwoFactor'])->name('profile.toggle-2fa');
+        Route::post('/profile/toggle-2fa', [AuthController::class, 'toggleTwoFactor'])->middleware('throttle:5,1,two-factor-settings')->name('profile.toggle-2fa');
 
         // Reports
         Route::get('/reports/bidding', [TeamAdminController::class, 'reportBidding'])->name('reports.bidding');
@@ -173,7 +171,7 @@ Route::middleware(['auth'])->group(function () {
         Route::put('/sales/{id}/ajax', [UserController::class, 'updateSalesAjax'])->middleware('throttle:30,1')->name('sales.update.ajax');
         Route::get('/profile', [UserController::class, 'profile'])->name('profile');
         Route::put('/profile', [UserController::class, 'updateProfile'])->name('profile.update');
-        Route::post('/profile/toggle-2fa', [UserController::class, 'toggleTwoFactor'])->name('profile.toggle-2fa');
+        Route::post('/profile/toggle-2fa', [AuthController::class, 'toggleTwoFactor'])->middleware('throttle:5,1,two-factor-settings')->name('profile.toggle-2fa');
         Route::post('/company-request', [UserController::class, 'requestCompany'])->name('company.request');
     });
 });
