@@ -522,19 +522,20 @@
         });
     }
 
+    const stepConfig = {
+        0: { label: 'ยังไม่ระบุสถานะ', color: 'rgba(108, 117, 125, 0.75)', border: 'rgba(108, 117, 125, 1)' },
+        1: { label: 'นำเสนอ Solution', color: 'rgba(54, 162, 235, 0.8)', border: 'rgba(54, 162, 235, 1)' },
+        2: { label: 'ตั้งงบประมาณ', color: 'rgba(255, 206, 86, 0.8)', border: 'rgba(255, 206, 86, 1)' },
+        3: { label: 'ร่าง TOR', color: 'rgba(255, 159, 64, 0.8)', border: 'rgba(255, 159, 64, 1)' },
+        4: { label: 'Bidding / เสนอราคา', color: 'rgba(153, 102, 255, 0.8)', border: 'rgba(153, 102, 255, 1)' },
+        5: { label: 'WIN', color: 'rgba(40, 167, 69, 0.8)', border: 'rgba(40, 167, 69, 1)' },
+        6: { label: 'LOST', color: 'rgba(220, 53, 69, 0.8)', border: 'rgba(220, 53, 69, 1)' }
+    };
+
     // Sale Status Chart (Grouped Bar by Month)
     function renderSaleStatusChart(data) {
         const ctx = document.getElementById('salestatusChart');
         if (!ctx) return;
-
-        const stepConfig = {
-            1: { label: 'นำเสนอ Solution', color: 'rgba(54, 162, 235, 0.8)', border: 'rgba(54, 162, 235, 1)' },
-            2: { label: 'ตั้งงบประมาณ', color: 'rgba(255, 206, 86, 0.8)', border: 'rgba(255, 206, 86, 1)' },
-            3: { label: 'ร่าง TOR', color: 'rgba(255, 159, 64, 0.8)', border: 'rgba(255, 159, 64, 1)' },
-            4: { label: 'Bidding / เสนอราคา', color: 'rgba(153, 102, 255, 0.8)', border: 'rgba(153, 102, 255, 1)' },
-            5: { label: 'WIN', color: 'rgba(40, 167, 69, 0.8)', border: 'rgba(40, 167, 69, 1)' },
-            6: { label: 'LOST', color: 'rgba(220, 53, 69, 0.8)', border: 'rgba(220, 53, 69, 1)' }
-        };
 
         const months = [...new Set(data.map(r => r.sale_month))].sort();
         const displayMonths = months.map(formatMonthYearBe);
@@ -601,15 +602,6 @@
     function renderStatusValueChart(data) {
         const ctx = document.getElementById('statusValueChart');
         if (!ctx) return;
-
-        const stepConfig = {
-            1: { label: 'นำเสนอ Solution', color: 'rgba(54, 162, 235, 0.8)', border: 'rgba(54, 162, 235, 1)' },
-            2: { label: 'ตั้งงบประมาณ', color: 'rgba(255, 206, 86, 0.8)', border: 'rgba(255, 206, 86, 1)' },
-            3: { label: 'ร่าง TOR', color: 'rgba(255, 159, 64, 0.8)', border: 'rgba(255, 159, 64, 1)' },
-            4: { label: 'Bidding / เสนอราคา', color: 'rgba(153, 102, 255, 0.8)', border: 'rgba(153, 102, 255, 1)' },
-            5: { label: 'WIN', color: 'rgba(40, 167, 69, 0.8)', border: 'rgba(40, 167, 69, 1)' },
-            6: { label: 'LOST', color: 'rgba(220, 53, 69, 0.8)', border: 'rgba(220, 53, 69, 1)' }
-        };
 
         const months = [...new Set(data.map(r => r.sale_month))].sort();
         const displayMonths = months.map(formatMonthYearBe);
