@@ -4,13 +4,35 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 class AdminMiddleware
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (auth()->check() && (int) auth()->user()->role_id === 1) {
+        $user = $request->user();
+
+        if ($user && (int) $user->role_id === 1) {
+            if (!$user->is_active) {
+                Log::notice('security.access_denied', [
+                    'user_id' => $user->getAuthIdentifier(),
+                    'role' => 'admin',
+                    'reason' => 'inactive_account',
+                    'route' => $request->route()?->getName(),
+                ]);
+
+                auth()->guard('web')->logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                if ($request->expectsJson()) {
+                    abort(403);
+                }
+
+                return redirect()->route('login');
+            }
+
             return $next($request);
         }
         

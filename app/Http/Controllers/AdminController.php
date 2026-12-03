@@ -53,9 +53,11 @@ class AdminController extends Controller
 
         $runningWin = 0.0;
         $cumulativeWin = $monthlyWins->map(function ($row) use (&$runningWin) {
-            $runningWin += (float) $row->monthly_value;
+            $monthlyValue = (float) $row->monthly_value;
+            $runningWin += $monthlyValue;
             return (object) [
                 'sale_month' => $row->sale_month,
+                'monthly_value' => $monthlyValue,
                 'cumulative_win_value' => $runningWin,
             ];
         });
@@ -551,6 +553,10 @@ class AdminController extends Controller
             case 'month':
                 $query->where('current_step.orderlv', 5)
                     ->whereRaw("DATE_FORMAT({$effectiveDate}, '%Y-%m') <= ?", [$value]);
+                break;
+            case 'monthly_win':
+                $query->where('current_step.orderlv', 5)
+                    ->whereRaw("DATE_FORMAT({$effectiveDate}, '%Y-%m') = ?", [$value]);
                 break;
             case 'team':
                 $query->where('current_step.orderlv', 5)->where('t.team_id', $value);

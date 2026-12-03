@@ -391,7 +391,8 @@
         
         const rawMonths = data.map(r => r.sale_month);
         const labels = rawMonths.map(formatMonthYearBe);
-        const values = data.map(r => Number(r.cumulative_win_value));
+        const cumulativeValues = data.map(r => Number(r.cumulative_win_value));
+        const monthlyValues = data.map(r => Number(r.monthly_value));
         const totalTargetValue = targetForecastWinData.reduce((sum, row) => sum + (Number(row.target_value) || 0), 0);
         const targetLineValues = rawMonths.map(() => totalTargetValue);
         
@@ -401,9 +402,21 @@
                 labels: labels,
                 datasets: [
                     {
-                        label: 'ยอด Win สะสม',
-                        data: values,
-                        backgroundColor: 'rgba(40, 167, 69, 0.8)'
+                        type: 'line',
+                        label: 'ยอด WIN สะสม',
+                        data: cumulativeValues,
+                        borderColor: 'rgba(40, 167, 69, 1)',
+                        backgroundColor: 'rgba(40, 167, 69, 0.15)',
+                        borderWidth: 2,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        fill: false
+                    },
+                    {
+                        label: 'ยอด WIN รายเดือน',
+                        data: monthlyValues,
+                        backgroundColor: 'rgba(220, 53, 69, 0.8)',
+                        order: 1
                     },
                     {
                         type: 'line',
@@ -421,13 +434,15 @@
             },
             options: {
                 responsive: true,
-                onClick: function(evt, elements) {
+                onClick: function(evt, elements, chart) {
                     if (elements.length === 0) return;
                     const el = elements[0];
-                    if (el.datasetIndex === 1) return; // Target line — ไม่ต้อง drill-down
+                    const detailType = ['month', 'monthly_win'][el.datasetIndex];
+                    if (!detailType) return;
+                    const dataset = chart.data.datasets[el.datasetIndex];
                     const month = rawMonths[el.index];
                     const displayMonth = labels[el.index];
-                    showChartDetail('month', month, 'ยอดขาย Win เดือน ' + displayMonth);
+                    showChartDetail(detailType, month, dataset.label + ' · ' + displayMonth);
                 },
                 scales: {
                     y: {
@@ -444,10 +459,7 @@
                         callbacks: {
                             label: function(context) {
                                 const value = Number(context.raw) || 0;
-                                if (context.dataset.type === 'line') {
-                                    return 'เป้ารวม (Target ทุก User): ' + value.toLocaleString('th-TH') + ' บาท';
-                                }
-                                return 'ยอด Win สะสม: ' + value.toLocaleString('th-TH') + ' บาท';
+                                return context.dataset.label + ': ' + value.toLocaleString('th-TH') + ' บาท';
                             }
                         }
                     }
